@@ -168,9 +168,23 @@ def port_message() -> str:
     return PORT_TAKEN
 
 
+def trust_windows() -> None:
+    """Have Windows check the certificates of every HTTPS request (Gemini, GitHub), as a browser does.
+
+    Windows fetches a root certificate it does not hold yet; Python's own check reads only the roots already there.
+    """
+    try:
+        import truststore
+    except ImportError:  # From source, before setup.bat has installed it again: Python's own check stays.
+        log.warning("truststore is not installed; certificates are checked by Python")
+        return
+    truststore.inject_into_ssl()
+
+
 def main() -> None:
     """Run the app until its window is closed."""
     setup_logging()
+    trust_windows()
     log.info("%s %s starting", APP_NAME, VERSION)
     if port_in_use():
         alert(port_message())
