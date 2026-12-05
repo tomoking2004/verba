@@ -323,8 +323,10 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .dot { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--rec); flex: none; display: inline-block; }
 /* While paused, every recording dot turns grey (and stops pulsing, below). */
 .paused .dot { background: var(--ink-3); }
-.spinner { width: var(--icon-sm); height: var(--icon-sm); border: var(--stroke) solid var(--line); border-top-color: var(--ink); border-radius: 50%; flex: none; animation: spin var(--dur-spin) linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+/* The angle turns, not a transform: the browser draws what follows an animated transform on a layer of its own, where text comes out heavier, so the text under a spinner would change weight as it comes and goes. */
+@property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.spinner { width: var(--icon-sm); height: var(--icon-sm); border: var(--stroke) solid var(--line); border-top-color: var(--ink); border-radius: 50%; flex: none; rotate: var(--turn); animation: spin var(--dur-spin) linear infinite; }
+@keyframes spin { to { --turn: 360deg; } }
 
 /* ---------- Motion ---------- */
 @keyframes fade { from { opacity: 0; } }
