@@ -85,6 +85,7 @@ DEFAULT_SETTINGS = {
     "echo_removal": False,  # The other side is heard through speakers: remove its echo in the mic (echo.py)
     "echo_window": 3.0,  # How far (seconds) around an utterance of mine to look for the other side's utterances
     "echo_threshold": 0.8,  # How much of the text must match to count as echo (0.5 to 1)
+    "side_width": None,  # Width (CSS px) of the sidebar dragged by its divider; None = the default width
 }
 
 
@@ -100,6 +101,8 @@ def _checked(key: str, value):
         return max(0.0, min(10.0, float(value)))
     if key == "echo_threshold":
         return max(0.5, min(1.0, float(value)))
+    if key == "side_width":  # The page narrows it further to fit the window.
+        return None if value is None else max(120, min(1200, int(value)))
     return value
 
 

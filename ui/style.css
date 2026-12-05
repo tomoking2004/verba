@@ -104,13 +104,20 @@
   --rec-gain: 1.1;
 
   /* Layers, from the bottom up */
+  --z-grip: 5;
   --z-tip: 10;
   --z-modal: 50;
   --z-toast: 60;
 
-  /* Widths */
-  --side-w: 272px;
+  /* Widths. The sidebar is as wide as the user dragged it (--side-w-user, set from settings.json by app.js), or the default. It stays within its range, and leaves the main pane at least --main-min-w, but can always be as wide as the default. */
+  --side-w-default: 272px;
   --side-w-narrow: 216px;
+  --side-w-min: 200px;
+  --side-w-max: 440px;
+  --main-min-w: 32rem;
+  --main-min-w-narrow: 24rem;
+  --side-w: clamp(var(--side-w-min), var(--side-w-user, var(--side-w-default)), max(var(--side-w-default), min(var(--side-w-max), 100vw - var(--main-min-w))));
+  --grip-w: 6px;
   --view-pad: var(--s7);
   --view-pad-narrow: var(--s5);
   --main-w: calc(100vw - var(--side-w) - 2 * var(--view-pad));
@@ -342,6 +349,11 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 
 /* ---------- Layout ---------- */
 .shell { display: grid; grid-template-columns: var(--side-w) minmax(0, 1fr); height: 100vh; }
+
+/* The line between the sidebar and the main pane takes a drag along a strip a little wider than itself. It shows nothing more than the resizing cursor. */
+.grip { position: fixed; top: 0; bottom: 0; left: calc(var(--side-w) - var(--grip-w) / 2); z-index: var(--z-grip); width: var(--grip-w); cursor: col-resize; touch-action: none; }
+.grip:focus-visible { outline-offset: calc(-1 * var(--hair)); }
+.resizing, .resizing * { cursor: col-resize !important; user-select: none; }
 
 .side { background: var(--side); border-right: var(--hair) solid var(--line); display: flex; flex-direction: column; min-height: 0; }
 .side-head { padding: var(--s5) var(--s4) var(--s4); display: grid; gap: var(--s4); border-bottom: var(--hair) solid var(--line); }
@@ -583,7 +595,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 
 /* ---------- Narrow widths (down to the minimum window zoomed to 200%) ---------- */
 @media (max-width: 760px) {
-  :root { --side-w: var(--side-w-narrow); --view-pad: var(--view-pad-narrow); --action-pad: var(--s2); }
+  :root { --side-w-default: var(--side-w-narrow); --main-min-w: var(--main-min-w-narrow); --view-pad: var(--view-pad-narrow); --action-pad: var(--s2); }
   .view { padding-top: var(--s5); }
   .head { grid-template-columns: minmax(0, 1fr); }
   .head .actions { grid-column: auto; grid-row: auto; padding-top: var(--s2); }

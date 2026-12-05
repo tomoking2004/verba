@@ -847,6 +847,49 @@ $("sessionDelete").addEventListener("click", async () => {
   catch (e) { fail(e); await loadList(); if (!here()) return; if (sessions.some((s) => s.id === id)) openSession(id); else showEmpty(); }
 });
 
+/* ---------- Sidebar width ---------- */
+/* The line between the sidebar and the main pane can be dragged, or moved with the arrow keys while it has focus; a double click puts the default back. The width is kept in settings.json; CSS keeps it within its range for the window (--side-w). */
+const SIDE_STEP = 16;  // Pixels an arrow key moves the line
+const grip = $("sideGrip");
+const sideWidth = () => document.querySelector(".side").getBoundingClientRect().width;
+function setSideWidth(px) {
+  if (px == null) document.documentElement.style.removeProperty("--side-w-user");
+  else document.documentElement.style.setProperty("--side-w-user", `${Math.round(px)}px`);
+  grip.setAttribute("aria-valuenow", Math.round(sideWidth() / innerWidth * 100));
+}
+/* What is kept is the width shown, so a drag past the end of the range leaves the line where it stopped. */
+function keepSideWidth() {
+  const width = Math.round(sideWidth());
+  setSideWidth(width);
+  if (width !== config.settings.side_width) saveSettings({ side_width: width });
+}
+grip.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const from = e.clientX, start = sideWidth();
+  let moved = false;
+  grip.setPointerCapture(e.pointerId);
+  document.body.classList.add("resizing");
+  const move = (ev) => { moved = true; setSideWidth(start + ev.clientX - from); };
+  const end = () => {
+    grip.removeEventListener("pointermove", move);
+    grip.removeEventListener("lostpointercapture", end);
+    document.body.classList.remove("resizing");
+    if (moved) keepSideWidth();
+  };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("lostpointercapture", end);
+});
+/* The share of the window the separator tells changes with the window. */
+addEventListener("resize", () => { if (config) setSideWidth(config.settings.side_width); });
+grip.addEventListener("dblclick", () => { setSideWidth(null); saveSettings({ side_width: null }); });
+grip.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
+  setSideWidth(sideWidth() + (e.key === "ArrowLeft" ? -SIDE_STEP : SIDE_STEP));
+  keepSideWidth();
+});
+
 /* ---------- Settings ---------- */
 function openSettings() {
   $("segmentSeconds").value = config.settings.segment_seconds;
@@ -911,7 +954,7 @@ document.addEventListener("keydown", (e) => {
   // Leaving the field first saves an edit in progress while its session is still the one on screen.
   if (e.ctrlKey && key === "n") { e.preventDefault(); document.activeElement?.blur(); $("recordingNew").click(); return; }
   if (e.ctrlKey || e.metaKey || $("sessionView").hidden || $("player").hidden) return;
-  if (e.target.closest("input, textarea, select, button, a, [contenteditable]")) return;
+  if (e.target.closest("input, textarea, select, button, a, [contenteditable], [role=separator]")) return;
   const audio = $("audio");
   if (e.key === " ") { e.preventDefault(); $("playerPlay").click(); }
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -985,6 +1028,7 @@ setInterval(async () => {
   try {
     config = await api("GET", "/api/config");
     buildThemes();
+    setSideWidth(config.settings.side_width);
     devices = await api("GET", "/api/devices");
     hasKey = (await api("GET", "/api/state")).has_key;
   } catch (e) { document.body.innerHTML = `<p class="fatal">${esc(e.message)}</p>`; return; }
@@ -996,6 +1040,7 @@ setInterval(async () => {
 
 async function startApp(linked) {
   $("shell").hidden = false;
+  setSideWidth(config.settings.side_width);  // Again, to tell the separator's place now that the sidebar is laid out
   await pollState();
   await loadList();
   // Sessions written by a later Verba are left out of the list; this says why they are missing.
