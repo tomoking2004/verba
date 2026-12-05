@@ -52,7 +52,7 @@
           <h1>新しい録音</h1>
           <div class="model-pick">
             <button type="button" class="help" aria-label="モデルの説明" aria-describedby="newModelTip"><svg class="icon" data-icon="help"></svg></button>
-            <span class="tip" role="tooltip" id="newModelTip">これから作る文字起こしと要約に使う Gemini のモデルです。混雑や利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
+            <span class="tip" role="tooltip" id="newModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
             <div class="model-ctl">
               <button type="button" id="newModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="newModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
               <div class="menu" id="newModelMenu" role="menu" aria-label="モデル" hidden></div>
@@ -149,25 +149,26 @@
         <audio id="audio" preload="metadata"></audio>
       </div>
 
-      <!-- The transcript and the summary are built on the memo, so it sits above both. -->
+      <!-- The transcript, the translation and the summary are built on the memo, so it sits above them. -->
       <div class="memo-box">
         <div class="field-head">
           <label for="memo">メモ</label>
           <button type="button" class="help" aria-label="メモの説明" aria-describedby="memoTip"><svg class="icon" data-icon="help"></svg></button>
-          <span class="tip" role="tooltip" id="memoTip">文字起こしと要約は、このメモを前提に作られます。書き換えたあとに作り直すと、表記や内容に<span class="nowrap">反映されます。</span></span>
+          <span class="tip" role="tooltip" id="memoTip">文字起こし・翻訳・要約は、このメモを前提に作られます。書き換えたあとに作り直すと、表記や内容に<span class="nowrap">反映されます。</span></span>
         </div>
         <textarea class="memo" id="memo" placeholder="例：面接官は人事の田中さんと開発部の佐藤さん。&#10;要約では、質問を漏れなく並べてほしい。"></textarea>
       </div>
 
-      <!-- The model applies to both tabs (the next transcript and the next summary), so it sits in their row. -->
+      <!-- The model applies to every tab (the next transcript, translation and summary), so it sits in their row. -->
       <div class="tabs-row">
         <div class="tabs" role="tablist">
           <button class="tab on" data-tab="transcript" role="tab" aria-selected="true">文字起こし</button>
+          <button class="tab" data-tab="translation" role="tab" aria-selected="false">翻訳</button>
           <button class="tab" data-tab="summary" role="tab" aria-selected="false">要約</button>
         </div>
         <div class="model-pick">
           <button type="button" class="help" aria-label="モデルの説明" aria-describedby="sessionModelTip"><svg class="icon" data-icon="help"></svg></button>
-          <span class="tip" role="tooltip" id="sessionModelTip">これから作る文字起こしと要約に使う Gemini のモデルです。混雑や利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
+          <span class="tip" role="tooltip" id="sessionModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
           <div class="model-ctl">
             <button type="button" id="sessionModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="sessionModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
             <div class="menu" id="sessionModelMenu" role="menu" aria-label="モデル" hidden></div>
@@ -196,6 +197,30 @@
             <span class="sub made" id="transcriptMade"></span>
           </div>
           <div id="transcriptRows"></div>
+        </div>
+      </div>
+      <div class="pane" id="translationPane" hidden>
+        <div class="transcript">
+          <div class="actions" id="translationActions">
+            <span class="why"><button id="translationMake"></button><span class="tip" role="tooltip" hidden></span></span>
+            <!-- The language the next translation is made into. It is chosen before the translation is made, so it sits beside that button. -->
+            <div class="why">
+              <button id="translationLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="translationLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu fit" id="translationLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
+            </div>
+            <div class="why">
+              <button id="translationCopy" aria-haspopup="menu" aria-expanded="false" aria-controls="translationCopyMenu"><svg class="icon" data-icon="copy"></svg>テキストでコピー<svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu" id="translationCopyMenu" role="menu" hidden>
+                <button role="menuitem" data-form="labelled">時刻と話者を付けて</button>
+                <button role="menuitem" data-form="plain">本文だけ</button>
+              </div>
+            </div>
+            <span class="sub" id="translationNote" hidden></span>
+            <span class="sub made" id="translationMade"></span>
+          </div>
+          <div class="actions" id="translationBusy" hidden><span class="spinner"></span><span>翻訳を作成中</span></div>
+          <p class="error" id="translationError" hidden></p>
+          <div id="translationRows"></div>
         </div>
       </div>
       <div class="pane" id="summaryPane" hidden>

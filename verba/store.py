@@ -1,7 +1,7 @@
 """Storage of sessions.
 
 One recording is one folder, sessions/<date_time>/:
-  session.json            the source of truth (segments, utterances, summary)
+  session.json            the source of truth (segments, utterances, translation, summary)
   transcript.md           for people to read (rebuilt from session.json on every save)
   audio.ogg               the recording (stereo Opus; left = me, right = the other side)
   session.schema<n>.json  session.json as an older Verba wrote it (shape n), kept when it is brought up to date
@@ -21,6 +21,11 @@ version is the place of the shown one among all of them: the full order is versi
 the shown one, versions[version:]. A re-transcription adds its transcript at the end and shows it.
 redo_from is the place of the version shown when a re-transcription started, until it completes:
 calling it off meanwhile shows that version again.
+translation is the transcript translated into one language (language, a key of config.LANGUAGES),
+utterance for utterance, each with the start and speaker of the one it translates, and models, the
+id of the model of each request it took. It is not part of a version: a re-transcription leaves it
+as it is, as it does the summary. A translation or a summary that failed keeps the one made before,
+if any, and error tells why.
 
 schema is the number of the shape of session.json. A session in an older shape is brought up to
 date when it is read (UPGRADES), and saved in the current shape once a copy of the old file is kept
@@ -43,7 +48,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from .config import SESSIONS_DIR
+from .config import LANGUAGES, SESSIONS_DIR
 from .errors import UserError
 from .files import patiently, write_text
 
@@ -82,8 +87,14 @@ def _from_1(session: dict) -> dict:
     return session
 
 
-SCHEMA = 2
-UPGRADES = {1: _from_1}  # Each takes a session in shape n to shape n + 1.
+def _from_2(session: dict) -> dict:
+    """v0.4.0 → v0.5.0: translations."""
+    session["translation"] = None
+    return session
+
+
+SCHEMA = 3
+UPGRADES = {1: _from_1, 2: _from_2}  # Each takes a session in shape n to shape n + 1.
 
 
 def _schema_of(session: dict) -> int:
@@ -202,7 +213,7 @@ class Store:
                 "created_at": now.isoformat(timespec="seconds"), "status": "recording",
                 "duration": 0.0, "echo_removal": echo_removal, "live": live, "rev": 0,
                 "segments": [], "utterances": [], "transcribed_at": None, "names_error": None,
-                "versions": [], "version": 0, "redo_from": None, "summary": None,
+                "versions": [], "version": 0, "redo_from": None, "translation": None, "summary": None,
             }
             self._cache[sid] = session
             self._save(session)
@@ -346,18 +357,23 @@ def to_markdown(session: dict) -> str:
     lines.append(f"- 日時: {created:%Y-%m-%d %H:%M}")
     lines.append(f"- 長さ: {clock(session['duration'])}")
     lines.append("")
-    if session.get("memo"):  # The summary and the transcript are built on the memo, so it comes before them.
+    if session.get("memo"):  # The summary, the transcript and the translation are built on the memo, so it comes first.
         lines += ["## メモ", "", session["memo"], ""]
     if session.get("summary") and session["summary"]["text"]:  # A summary that only failed so far has no text.
         lines += ["## 要約", "", _demote(session["summary"]["text"].strip()), ""]
-    lines += ["## 文字起こし", ""]
-    for u in session["utterances"]:
-        lines.append(f"**[{clock(u['start'])}] {u['speaker']}**　{u['text']}")
-        lines.append("")
+    lines += ["## 文字起こし", "", *_said(session["utterances"])]
     pending = [seg for seg in session["segments"] if seg["status"] in ("queued", "working", "error", "stopped")]
     if pending:
         lines += [f"> 未完了の区間が {len(pending)} 件あります（アプリから文字起こしを続けられます）。", ""]
+    translation = session["translation"]
+    if translation and translation["utterances"]:  # A translation that only failed so far has none.
+        lines += [f"## 翻訳（{LANGUAGES[translation['language']]}）", "", *_said(translation["utterances"])]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def _said(utterances: list[dict]) -> list[str]:
+    """Return the lines of transcript.md that show utterances, each followed by a blank one."""
+    return [line for u in utterances for line in (f"**[{clock(u['start'])}] {u['speaker']}**　{u['text']}", "")]
 
 
 def _demote(markdown: str) -> str:

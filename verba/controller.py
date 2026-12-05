@@ -8,8 +8,8 @@ import threading
 import soundfile as sf
 
 from .audio import CannotWrite, Capture, list_devices, split
-from .config import (BATCH_SECONDS, SAMPLE_RATE, SPEAKER_ME, SPEAKER_OTHER, USAGE_PATH, Settings, load_api_key,
-                     save_api_key)
+from .config import (BATCH_SECONDS, LANGUAGES, SAMPLE_RATE, SPEAKER_ME, SPEAKER_OTHER, USAGE_PATH, Settings,
+                     load_api_key, save_api_key)
 from .errors import UserError
 from .gemini import Gemini, GeminiError, Usage
 from .store import NotFound, Store, clock, new_segment, show_version, timestamp, versions_of
@@ -31,6 +31,7 @@ class Controller:
         self._capture: Capture | None = None
         self._recording_sid: str | None = None
         self._summarizing: set[str] = set()
+        self._translating: set[str] = set()
         self._fixing_names: set[str] = set()
         # Sessions whose recording is being cut into pieces, each with whether the pieces are to be
         # queued (a cancellation meanwhile turns it off, or takes the session out so that the cut is dropped).
@@ -160,6 +161,7 @@ class Controller:
             s["pending"] = self.transcriber.pending(sid)
             s["preparing"] = sid in self._preparing
             s["summarizing"] = sid in self._summarizing
+            s["translating"] = sid in self._translating
             s["fixing_names"] = sid in self._fixing_names
             s["can_move"] = s["versions"] > 1 and not self._in_progress(sid)
         return s
@@ -352,6 +354,51 @@ class Controller:
         finally:
             with self._lock:
                 self._fixing_names.discard(sid)
+
+    # ---- Translation ----
+    def translate(self, sid: str, language: str) -> None:
+        """Make the translation into language, a key of LANGUAGES, in the background.
+
+        session() tells that it is being made.
+        """
+        if not isinstance(language, str) or language not in LANGUAGES:
+            raise UserError("翻訳できませんでした。訳す先の言語が分かりません")
+        with self._lock:
+            if sid in self._translating:
+                return
+            session = self.store.get(sid)
+            if not session["utterances"]:
+                raise UserError("翻訳できませんでした。文字起こしがまだありません")
+            self._translating.add(sid)
+        threading.Thread(target=self._translate, args=(sid, session, language), daemon=True).start()
+
+    def _translate(self, sid: str, session: dict, language: str) -> None:
+        error = None
+        source = session["utterances"]
+        try:
+            texts, models = self.gemini.translate([f"{u['speaker']}: {u['text']}" for u in source], language,
+                                                  session["title"], session["memo"])
+            translation = {
+                "language": language,
+                "utterances": [{"start": u["start"], "speaker": u["speaker"], "text": text}
+                               for u, text in zip(source, texts)],
+                "models": models, "created_at": timestamp(), "error": None,
+            }
+        except GeminiError as exc:
+            error = str(exc)
+        except Exception:  # noqa: BLE001
+            log.exception("translation failed")
+            error = "翻訳に失敗しました。もう一度試してください"
+        if error:  # The translation made before, if any, stays; only the reason is added to it.
+            old = session["translation"] or {"language": language, "utterances": [], "models": [], "created_at": None}
+            translation = {**old, "error": error}
+        try:
+            self.store.mutate(sid, lambda s: s.update(translation=translation))
+        except (NotFound, OSError):
+            pass
+        finally:
+            with self._lock:
+                self._translating.discard(sid)
 
     # ---- Summary ----
     def summarize(self, sid: str) -> None:

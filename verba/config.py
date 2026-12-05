@@ -47,7 +47,11 @@ BATCH_SECONDS = 600
 SPEAKER_ME = "自分"
 SPEAKER_OTHER = "相手"
 
-# Models for transcription and summaries. The first is the default. A request goes to the chosen
+# The languages a transcript can be translated into, each code with its name (the screen gets them
+# through /api/config).
+LANGUAGES = {"ja": "日本語", "en": "英語"}
+
+# Models for transcription, translations and summaries. The first is the default. A request goes to the chosen
 # model; when that fails in a way another model may cure (out of quota, overloaded, retired, no
 # answer), the others are tried in this order (gemini.py).
 # A pinned version starts returning 404 once it is retired (seen with 2.5 Pro and 2.5 Flash-Lite

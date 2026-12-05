@@ -294,6 +294,9 @@ select option { background: var(--surface); }
 .menu [aria-checked="false"] .icon { visibility: hidden; }
 .menu [aria-disabled] { opacity: var(--disabled); cursor: default; }
 .menu [aria-disabled]:hover { background: transparent; }
+/* A menu of short names (the language of a translation) is as wide as its longest row: none of them wraps. */
+.menu.fit { width: max-content; }
+.menu.fit [role="menuitemradio"] { white-space: nowrap; }
 /* A choice of two: the chosen side has the face of a button, on a sunken track. The two sides are equally wide; where they are too narrow for their words, the words go on two lines. */
 .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1); min-width: 0; min-height: var(--ctl-h-lg); padding: var(--s1); border-radius: var(--r-ctl); background: var(--surface); }
 .choice label { position: relative; display: grid; place-items: center; margin: 0; padding: var(--s1) var(--action-pad); border: var(--hair) solid transparent; border-radius: var(--r-inner); text-align: center; cursor: pointer; transition: background-color var(--dur), border-color var(--dur), color var(--dur); }
@@ -337,7 +340,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
   .dialog { animation: pop var(--dur-in) var(--ease); }
   .menu { animation: rise var(--dur) var(--ease); }
   .toast { animation: toast-in var(--dur-in) var(--ease); }
-  /* A newly arrived utterance, and a finished summary */
+  /* A newly arrived utterance, and a finished translation or summary */
   .arrive { animation: rise var(--dur-in) var(--ease); }
   /* The recording dot pulses slowly (it stops while paused). */
   .dot { animation: pulse var(--dur-pulse) ease-in-out infinite alternate; }
@@ -504,7 +507,9 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .utterance .time:hover { color: var(--ink); }
 .utterance .speaker.me { color: var(--me); }
 .utterance .speaker.other { color: var(--other); }
-.utterance .speaker:hover { text-decoration: underline; text-underline-offset: var(--s1); }
+.utterance button.speaker:hover { text-decoration: underline; text-underline-offset: var(--s1); }
+/* A translated utterance is read only: its speaker is a label, set like the button of the transcript. */
+.utterance span.speaker { font-weight: var(--w-bold); white-space: nowrap; }
 .utterance.continued .speaker { opacity: 0; }
 .utterance.continued:hover .speaker, .utterance.continued .speaker:focus-visible { opacity: 1; }
 .utterance .text { font-family: var(--read-font); font-weight: var(--read-weight); max-width: var(--read); line-height: var(--lh-body); white-space: pre-wrap; text-wrap: pretty; outline: none; border-radius: var(--s1); }
@@ -537,8 +542,8 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* "ほか" after the model's name: hovering it lists every model that made a part. It is underlined with dots, as something to hover. */
 .made .others { cursor: default; text-decoration: underline dotted; text-underline-offset: var(--s1); }
 .made .others:hover { color: var(--ink); }
-.summary .error { color: var(--ink); font-size: var(--fs-2); padding-bottom: var(--s4); }
-.summary .error b { margin-right: var(--s2); }
+.summary .error, .transcript > .error { color: var(--ink); font-size: var(--fs-2); padding-bottom: var(--s4); }
+.summary .error b, .transcript > .error b { margin-right: var(--s2); }
 .markdown { font-family: var(--read-font); font-weight: var(--read-weight); max-width: var(--read); line-height: var(--lh-body); text-wrap: pretty; }
 .markdown h2 { font-size: var(--fs-4); margin: var(--s6) 0 var(--s2); }
 .markdown h2:first-child { margin-top: var(--s2); }

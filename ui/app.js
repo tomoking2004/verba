@@ -74,15 +74,15 @@ function dateLabel(iso) {
 }
 const modelName = (id) => config.models.find((m) => m.id === id)?.name || id;
 /* When an artifact was made, and by which model (HTML): the time, and apart from it the model that made most of it.
-   ids holds the model of each part (a segment), in order. When others made some parts, "ほか" follows, and hovering it lists the models with their counts. */
-function madeLabel(iso, ids) {
+   ids holds the model of each part (a segment of a transcript, a request of a translation), in order; unit names the parts. When others made some parts, "ほか" follows, and hovering it lists the models with their counts. */
+function madeLabel(iso, ids, unit = "区間") {
   const counts = new Map();
   for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
   const ranked = [...counts].sort((a, b) => b[1] - a[1]);  // A stable sort: on a tie, the one used first leads.
   let by = "";
   if (ranked.length === 1) by = `<span>${esc(modelName(ranked[0][0]))}</span>`;
   else if (ranked.length > 1) {
-    const list = ranked.map(([id, n]) => `<span class="nowrap">${esc(modelName(id))}　${n} 区間</span>`).join("<br>");
+    const list = ranked.map(([id, n]) => `<span class="nowrap">${esc(modelName(id))}　${n} ${unit}</span>`).join("<br>");
     by = `<span>${esc(modelName(ranked[0][0]))} <span class="why end"><span class="others" tabindex="0">ほか</span><span class="tip" role="tooltip">${list}</span></span></span>`;
   }
   return `<span>${dateLabel(iso)} 作成</span>${by}`;
@@ -397,7 +397,7 @@ async function toldOfSending() {
   if (config.settings.send_notice_seen) return true;
   const ok = await ask({
     title: "録音の内容を Gemini に送ってよいですか",
-    body: "文字起こしと要約のため、録音した音声と文字は Google の Gemini API に送られます。無料枠では、送った内容が Google のサービス改善に使われることがあります。会話の相手にも、録音の了承を得てください。",
+    body: "文字起こし・翻訳・要約のため、録音した音声と文字は Google の Gemini API に送られます。無料枠では、送った内容が Google のサービス改善に使われることがあります。会話の相手にも、録音の了承を得てください。",
     ok: "了承して録音", cancel: "やめる",
   });
   if (ok) await saveSettings({ send_notice_seen: true });
@@ -493,7 +493,8 @@ async function refreshSession(force) {
   try {
     const s = await api("GET", `/api/sessions/${id}`);
     if (!current || current.id !== id) return;  // Another session was opened meanwhile.
-    if (!force && s.rev === current.rev && s.pending === current.pending && s.summarizing === current.summarizing && s.fixing_names === current.fixing_names && s.preparing === current.preparing && s.can_move === current.can_move) return;
+    // Nothing to redraw: neither the saved session (rev) nor the work running on it has changed.
+    if (!force && ["rev", "pending", "preparing", "summarizing", "translating", "fixing_names", "can_move"].every((k) => s[k] === current[k])) return;
     const wasRecording = current.status === "recording";
     const retitled = s.title !== current.title;
     current = s;
@@ -519,6 +520,7 @@ function renderSession(scrollTop) {
   $("sessionDelete").hidden = recording;
   renderRecordingBar();
   renderTranscript(scrollTop);
+  renderTranslation();
   renderSummary();
 }
 
@@ -664,7 +666,7 @@ async function retry() {
   catch (e) { fail(e); }
 }
 
-/* The title, the memo and an utterance are saved when the field loses focus, a speaker when it is switched. What works from the saved session (re-transcribing, summarizing, fixing names), and quitting, wait for those saves to finish. */
+/* The title, the memo and an utterance are saved when the field loses focus, a speaker when it is switched. What works from the saved session (re-transcribing, translating, summarizing, fixing names), and quitting, wait for those saves to finish. */
 let saving = Promise.resolve();
 function track(save) { saving = Promise.all([saving, save]).then(() => {}, () => {}); }
 function saveOnChange(key, el) {
@@ -715,7 +717,7 @@ $("title").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.
 /* ---------- Tabs ---------- */
 function selectTab(name) {
   for (const x of document.querySelectorAll(".tab")) { x.classList.toggle("on", x.dataset.tab === name); x.setAttribute("aria-selected", x.dataset.tab === name); }
-  for (const pane of ["transcript", "summary"]) $(`${pane}Pane`).hidden = name !== pane;
+  for (const pane of ["transcript", "translation", "summary"]) $(`${pane}Pane`).hidden = name !== pane;
   moveTabLine(true);
 }
 for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => selectTab(b.dataset.tab));
@@ -729,6 +731,87 @@ function moveTabLine(slide) {
   if (!slide) { void tabs.offsetWidth; tabs.classList.remove("still"); }
 }
 addEventListener("resize", () => moveTabLine(false));
+
+/* ---------- Translation ---------- */
+/* The language the next translation is made into: the one picked from the menu, else that of the translation there is, else the other one than the transcript is mostly in.
+   Until one is picked it follows the transcript, which is still arriving while the session is recorded or transcribed. */
+let pickedInto = { session: null, language: null };
+function translateInto(s) {
+  if (pickedInto.session === s.id) return pickedInto.language;
+  return s.translation ? s.translation.language : mainlyEnglish(s.utterances) ? "ja" : "en";
+}
+/* Whether more utterances are in English than in Japanese. An utterance with any kana or kanji counts as Japanese,
+   so that a Japanese conversation full of English terms is not taken for English. */
+function mainlyEnglish(utterances) {
+  let english = 0, japanese = 0;
+  for (const u of utterances) {
+    if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(u.text)) japanese++;
+    else if (/[A-Za-z]/.test(u.text)) english++;
+  }
+  return english > japanese;
+}
+const intoLabel = (code) => `${config.languages[code]}へ`;
+let translationWas = { session: null, translating: false };  // Whether it was being made at the last draw. A finished translation gets the entrance animation.
+function renderTranslation() {
+  const s = current, t = s.translation, made = !!t?.utterances.length;
+  const recording = s.status === "recording";
+  const arrived = translationWas.session === s.id && translationWas.translating && !s.translating;
+  translationWas = { session: s.id, translating: !!s.translating };
+  $("translationActions").hidden = s.translating; $("translationBusy").hidden = !s.translating;
+  const error = !s.translating && t?.error;
+  $("translationError").hidden = !error;
+  $("translationError").innerHTML = error ? `<b>失敗</b>${esc(error)}` : "";
+  const box = $("translationRows");
+  if (s.translating) { box.innerHTML = ""; return; }
+  // Like the summary, a translation can be made of the part transcribed so far: the button stays enabled, and the state is told beside it.
+  const midway = !made && (s.pending || s.preparing) ? "文字起こしの途中です" : "";
+  const make = $("translationMake");
+  make.className = made ? "redo" : "primary";
+  make.innerHTML = made ? `${icon("redo")}作り直す` : "翻訳を作成";
+  const why = made ? (recording ? "録音の停止後に作り直せます" : noModel())
+    : recording ? "録音の停止後に作成できます" : s.utterances.length ? noModel() : midway || "発話がありません";
+  setWhy(make, why);
+  const note = $("translationNote");  // Hidden when empty, so that it takes no gap in the row before the creation date.
+  note.textContent = why ? "" : midway; note.hidden = !note.textContent;
+  const into = translateInto(s), pick = $("translationLanguage"), menu = menuOf(pick);
+  pick.firstElementChild.textContent = intoLabel(into);
+  pick.setAttribute("aria-label", `訳す先：${config.languages[into]}`);
+  // The rows are drawn once and only their marks change after, so that a redraw (as the transcript arrives) does not close the open menu.
+  if (!menu.children.length) menu.innerHTML = Object.keys(config.languages).map((code) =>
+    `<button role="menuitemradio" data-language="${code}">${icon("check")}<span>${intoLabel(code)}</span></button>`).join("");
+  for (const row of menu.children) row.setAttribute("aria-checked", row.dataset.language === into);
+  $("translationCopy").parentElement.hidden = !made;
+  if (!made) showMenu($("translationCopy"), false);
+  $("translationMade").innerHTML = made && t.created_at ? madeLabel(t.created_at, t.models, "回の利用") : "";
+  box.className = arrived ? "arrive" : "";
+  box.innerHTML = "";
+  let prev = null;
+  for (const u of made ? t.utterances : []) {
+    const el = document.createElement("div");
+    el.className = "utterance" + (prev === u.speaker ? " continued" : "");
+    el.dataset.start = u.start;
+    el.innerHTML = `<button class="time" title="ここから再生">${clock(u.start)}</button><span class="speaker ${u.speaker === ME ? "me" : "other"}">${u.speaker}</span><div class="text"></div>`;
+    el.querySelector(".text").textContent = u.text;
+    el.querySelector(".time").addEventListener("click", () => seek(u.start));
+    box.appendChild(el);
+    prev = u.speaker;
+  }
+}
+bindMenu($("translationLanguage"));
+$("translationLanguageMenu").addEventListener("click", (e) => {
+  const row = e.target.closest("button");
+  if (!row) return;
+  $("translationLanguage").focus(); showMenu($("translationLanguage"), false);
+  pickedInto = { session: current.id, language: row.dataset.language };
+  renderTranslation();
+});
+$("translationMake").addEventListener("click", async () => {
+  const s = current, into = translateInto(s);
+  if (s.translation?.utterances.length && !await ask({ title: "翻訳を作り直しますか", body: `いまの文字起こしとメモを前提に、${config.languages[into]}に訳し直します。いまの翻訳は置き換わります。`, ok: "作り直す" })) return;
+  s.translating = true; renderTranslation();  // Switch to the in-progress view without waiting for the server.
+  try { await saving; await api("POST", `/api/sessions/${s.id}/translate`, { language: into }); await refreshSession(true); }
+  catch (e) { if (current && current.id === s.id) { current.translating = false; renderTranslation(); } fail(e); }
+});
 
 /* ---------- Summary ---------- */
 let summaryWas = { session: null, summarizing: false };  // Whether it was being made at the last draw. A finished summary gets the entrance animation.
@@ -830,27 +913,32 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");  // The PC asks for
 $("audio").addEventListener("timeupdate", () => {
   const t = $("audio").currentTime;
   showPosition(t);
-  let hit = null;
-  for (const el of document.querySelectorAll("#transcriptRows .utterance")) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
-  for (const el of document.querySelectorAll("#transcriptRows .utterance.now")) if (el !== hit) el.classList.remove("now");
-  if (hit && !hit.classList.contains("now")) { hit.classList.add("now"); if (!$("audio").paused) hit.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
+  // The playing utterance is marked in the transcript and in the translation alike. Only the pane in view scrolls to it.
+  for (const rows of ["transcriptRows", "translationRows"]) {
+    let hit = null;
+    for (const el of document.querySelectorAll(`#${rows} .utterance`)) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
+    for (const el of document.querySelectorAll(`#${rows} .utterance.now`)) if (el !== hit) el.classList.remove("now");
+    if (hit && !hit.classList.contains("now")) { hit.classList.add("now"); if (!$("audio").paused && hit.offsetParent) hit.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
+  }
 });
 
 /* ---------- Actions on a session ---------- */
-/* The transcript is copied in one of two forms, chosen from a menu that opens under the button. */
+/* The transcript and the translation are copied in one of two forms, chosen from a menu that opens under the button. */
 const COPY_FORMS = {
-  labelled: { line: (u) => `[${clock(u.start)}] ${u.speaker}: ${u.text}`, done: "文字起こしを、時刻と話者を付けてコピーしました" },
-  plain: { line: (u) => u.text, done: "文字起こしの本文だけをコピーしました" },
+  labelled: { line: (u) => `[${clock(u.start)}] ${u.speaker}: ${u.text}`, done: (what) => `${what}を、時刻と話者を付けてコピーしました` },
+  plain: { line: (u) => u.text, done: (what) => `${what}の本文だけをコピーしました` },
 };
-bindMenu($("transcriptCopy"));
-for (const item of $("copyMenu").children) item.addEventListener("click", async () => {
-  const form = COPY_FORMS[item.dataset.form];
-  $("transcriptCopy").focus(); showMenu($("transcriptCopy"), false);
-  try { await navigator.clipboard.writeText(current.utterances.map(form.line).join("\n")); confirmCopied($("transcriptCopy")); toast(form.done); } catch (e) { toast("コピーできませんでした。ほかのアプリがクリップボードを使っています", true); }
-});
+for (const [button, what, utterances] of [["transcriptCopy", "文字起こし", () => current.utterances], ["translationCopy", "翻訳", () => current.translation.utterances]]) {
+  bindMenu($(button));
+  for (const item of menuOf($(button)).children) item.addEventListener("click", async () => {
+    const form = COPY_FORMS[item.dataset.form];
+    $(button).focus(); showMenu($(button), false);
+    try { await navigator.clipboard.writeText(utterances().map(form.line).join("\n")); confirmCopied($(button)); toast(form.done(what)); } catch (e) { toast("コピーできませんでした。ほかのアプリがクリップボードを使っています", true); }
+  });
+}
 $("sessionReveal").addEventListener("click", () => api("POST", `/api/sessions/${current.id}/reveal`).catch(fail));
 $("sessionDelete").addEventListener("click", async () => {
-  if (!await ask({ title: "この記録を削除しますか", body: `「${current.title || UNTITLED}」の録音・文字起こし・要約をすべて削除します。元に戻せません。`, ok: "削除する" })) return;
+  if (!await ask({ title: "この記録を削除しますか", body: `「${current.title || UNTITLED}」の録音・文字起こし・翻訳・要約をすべて削除します。元に戻せません。`, ok: "削除する" })) return;
   const id = current.id;
   releaseAudio();  // Let go of the recording opened for playback before deleting.
   // If another view was opened while the deletion ran, it is left as it is.
@@ -1087,7 +1175,7 @@ let tick = 0;
 setInterval(async () => {
   await pollState();
   tick++;
-  if (current && tick % 3 === 0 && (live?.session === current.id || current.pending || current.preparing || current.summarizing || current.fixing_names || current.status === "recording")) refreshSession(false);
+  if (current && tick % 3 === 0 && (live?.session === current.id || current.pending || current.preparing || current.summarizing || current.translating || current.fixing_names || current.status === "recording")) refreshSession(false);
   if (tick % 6 === 0 && !$("newView").hidden) refreshDevices();
   if (tick % 20 === 0) loadList().catch(() => {});
 }, 500);

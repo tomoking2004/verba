@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .config import MODELS, THEME_IDS, THEMES, UI_DIR, VERSION
+from .config import LANGUAGES, MODELS, THEME_IDS, THEMES, UI_DIR, VERSION
 from .controller import Controller
 from .errors import UserError
 from .store import NotFound
@@ -49,7 +49,7 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
 
     @route("GET", "/api/config")
     def _config(h, body):
-        return {"settings": controller.settings.all(), "models": MODELS, "themes": THEMES,
+        return {"settings": controller.settings.all(), "models": MODELS, "themes": THEMES, "languages": LANGUAGES,
                 "sessions_dir": str(controller.store.root), "version": VERSION, "newer": controller.store.newer(),
                 "updated_from": updated_from}
 
@@ -150,6 +150,11 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
     @route("POST", _SESSION + "/fix-names")
     def _fix_names(h, body, sid):
         controller.fix_names(sid)
+        return {"ok": True}
+
+    @route("POST", _SESSION + "/translate")
+    def _translate(h, body, sid):
+        controller.translate(sid, body.get("language"))
         return {"ok": True}
 
     @route("POST", _SESSION + "/summarize")
