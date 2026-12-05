@@ -392,7 +392,19 @@ for (const b of [$("muteMe"), $("muteOther")]) b.addEventListener("click", async
 });
 
 /* ---------- Recording ---------- */
+/* Before the first recording, the user is told once that what is recorded goes to Gemini. Backing out asks again next time. */
+async function toldOfSending() {
+  if (config.settings.send_notice_seen) return true;
+  const ok = await ask({
+    title: "録音の内容を Gemini に送ってよいですか",
+    body: "文字起こしと要約のため、録音した音声と文字は Google の Gemini API に送られます。無料枠では、送った内容が Google のサービス改善に使われることがあります。会話の相手にも、録音の了承を得てください。",
+    ok: "了承して録音", cancel: "やめる",
+  });
+  if (ok) await saveSettings({ send_notice_seen: true });
+  return ok;
+}
 $("recordingStart").addEventListener("click", async () => {
+  if (!(await toldOfSending())) return;
   $("recordingStart").disabled = true;
   try {
     const s = await api("POST", "/api/recording/start", { title: $("newTitle").value, memo: $("newMemo").value, muted: newMute });

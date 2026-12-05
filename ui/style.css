@@ -315,7 +315,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
 /* Short messages (tips, toasts, segment rows, the line telling when an artifact was made, the sides of a choice) break between Japanese phrases, never inside a word. .nowrap keeps the end of a sentence from being left alone on a line. */
 .nowrap { white-space: nowrap; }
-.tip, .toast, .segment p, .made, .choice label { word-break: auto-phrase; }
+.tip, .toast, .segment p, .made, .choice label, .dialog > p { word-break: auto-phrase; }
 
 .dot { width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--rec); flex: none; display: inline-block; }
 /* While paused, every recording dot turns grey (and stops pulsing, below). */

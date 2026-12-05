@@ -86,6 +86,7 @@ DEFAULT_SETTINGS = {
     "echo_window": 3.0,  # How far (seconds) around an utterance of mine to look for the other side's utterances
     "echo_threshold": 0.8,  # How much of the text must match to count as echo (0.5 to 1)
     "side_width": None,  # Width (CSS px) of the sidebar dragged by its divider; None = the default width
+    "send_notice_seen": False,  # The user has been told, before a first recording, that recordings are sent to Gemini
 }
 
 
@@ -93,7 +94,7 @@ def _checked(key: str, value):
     """Return the setting value in a usable form, or raise ValueError or TypeError if it cannot be used."""
     if (key == "model" and value not in MODEL_IDS) or (key == "theme" and value not in THEME_IDS):
         raise ValueError(key)
-    if key in ("echo_removal", "live"):
+    if key in ("echo_removal", "live", "send_notice_seen"):
         return bool(value)
     if key == "segment_seconds":
         return max(20, min(180, int(value)))
