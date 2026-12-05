@@ -96,6 +96,7 @@
   --toast-h: calc(var(--fs-2) * var(--lh-ui) + 2 * var(--s3));
   --toast-lane: calc(var(--s5) + var(--toast-h) + var(--s2));
   --shadow: 0 24px 64px rgb(0 0 0 / .55);
+  --shadow-up: 0 -24px 64px rgb(0 0 0 / .55);
 
   /* States: a disabled control fades; a filled button lightens when hovered and darkens when pressed */
   --disabled: .4;
@@ -241,7 +242,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .ghost:active { background: var(--raised); }
 .ghost:disabled { background: transparent; }
 /* Rows, tabs and controls inside text do not shrink when pressed. */
-.item:active, .tab:active, .help:active, .utterance button:active, .meters .mute:active, .menu button:active { transform: none; }
+.item:active, .tab:active, .help:active, .utterance button:active, .meters .mute:active, .recording-bar .realtime:active, .menu button:active { transform: none; }
 .large { height: var(--ctl-h-lg); padding: 0 var(--s6); font-size: var(--fs-3); }
 
 input, select, textarea {
@@ -273,7 +274,8 @@ select option { background: var(--surface); }
 }
 .help:hover + .tip, .help:focus + .tip { opacity: 1; }
 /* A tip near the bottom of the window or of a menu opens upwards. */
-.tip.up { top: auto; bottom: calc(100% + var(--s1)); }
+/* Its shadow falls away from the label it explains, which would look dimmed (disabled) under it. */
+.tip.up { top: auto; bottom: calc(100% + var(--s1)); box-shadow: var(--shadow-up); }
 /* Why a button is disabled: a short reason under it, shown while its wrapper is hovered (a disabled button gets no mouse events itself). The models after "ほか" are told the same way. At the right end of a row it opens leftwards. It is as wide as its words, up to the width of the main column. */
 .why { position: relative; display: inline-flex; }
 .why .tip { max-width: min(var(--tip-w), var(--main-w)); }
@@ -311,6 +313,8 @@ select option { background: var(--surface); }
 .check input:checked { background: var(--ink); border-color: var(--ink); }
 .check input:checked::after { content: ""; width: var(--s1); height: var(--s2); margin-top: calc(-1 * var(--stroke)); border: solid var(--bg); border-width: 0 var(--stroke) var(--stroke) 0; rotate: 45deg; }
 .check input:focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: var(--stroke); }
+.check:has(:disabled) { opacity: var(--disabled); }
+.check:has(:disabled), .check :disabled { cursor: default; }
 label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bold); color: var(--ink-2); margin-bottom: var(--s2); }
 
 .icon { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
@@ -421,6 +425,10 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .live-pick { position: relative; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .live-pick .field-head { position: static; margin: 0; }
 .live-pick .choice { flex: 1 1 auto; }
+/* Real-time transcription goes with either way of transcribing, so it takes a line of its own under them. The start button stays level with the choice. */
+.transcribe-pick { min-width: 0; display: grid; gap: var(--s2); }
+.transcribe-pick .realtime-pick { margin: 0; }
+.transcribe-pick + .primary { align-self: flex-start; }
 .note { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s4); border: var(--hair) solid var(--edge); border-radius: var(--r-ctl); font-size: var(--fs-2); color: var(--ink); }
 .note p { flex: 1; min-width: 0; }
 
@@ -445,10 +453,13 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
   padding: var(--s3) var(--s3) var(--s3) var(--s5); margin-bottom: var(--s5);
   background: var(--surface); border-radius: calc(var(--r-ctl) + var(--s3));
 }
-.recording-state { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-2); font-weight: var(--w-bold); color: var(--rec); min-width: var(--recording-state-w); }
+.recording-status { display: grid; justify-items: start; }
+.recording-state { display: flex; align-items: center; gap: var(--s1); font-size: var(--fs-2); font-weight: var(--w-bold); color: var(--rec); min-width: var(--recording-state-w); }
+/* The dot is centred where the toggle's icon is under it, so that the two words start at one edge. */
+.recording-state .dot { margin-inline: calc((var(--icon) - var(--dot)) / 2); }
 .recording-state.paused { color: var(--ink-2); }
 .clock { font-size: var(--fs-6); font-weight: var(--w-bold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; min-width: var(--clock-w); }
-.paused + .clock { color: var(--ink-2); }
+.recording-status:has(.paused) + .clock { color: var(--ink-2); }
 .meters { min-width: 0; display: grid; grid-template-columns: auto minmax(0, var(--meter-w)); align-items: center; column-gap: var(--s3); font-size: var(--fs-1); font-weight: var(--w-bold); }
 .meters .me { color: var(--me); }
 .meters .other { color: var(--other); }
@@ -456,6 +467,14 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .meters .mute { justify-content: flex-start; gap: var(--s1); height: var(--help); padding: 0; border: none; background: transparent; font-size: inherit; }
 .meters .mute:hover { text-decoration: underline; text-underline-offset: var(--s1); }
 .meters .mute.muted { color: var(--ink-3); }
+/* Real-time transcription is turned on and off like a track is muted: dimmed and struck through while off. While a stream connects, a spinner stands in the place of its icon. */
+.recording-bar .realtime { gap: var(--s1); height: var(--help); padding: 0; border: none; background: transparent; font-size: var(--fs-1); }
+.recording-bar .realtime:hover { text-decoration: underline; text-underline-offset: var(--s1); }
+.recording-bar .realtime:disabled { text-decoration: none; }
+.recording-bar .realtime.off { color: var(--ink-3); }
+/* Why it cannot be turned on: the tip starts at the toggle, inside the bar's padding, and ends inside the bar. */
+.recording-bar .why .tip { max-width: min(var(--tip-w), var(--main-w) - 2 * var(--s5)); }
+.recording-bar .realtime .spinner { margin: calc((var(--icon) - var(--icon-sm)) / 2); }
 .meter { height: var(--meter-h); border-radius: var(--r-pill); background: var(--line); overflow: hidden; }
 .meter i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); transition: transform var(--dur-meter) linear; }
 .meter.me i { background: var(--me); }
@@ -515,6 +534,8 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .utterance.continued .speaker { opacity: 0; }
 .utterance.continued:hover .speaker, .utterance.continued .speaker:focus-visible { opacity: 1; }
 .utterance .text { font-family: var(--read-font); font-weight: var(--read-weight); max-width: var(--read); line-height: var(--lh-body); white-space: pre-wrap; text-wrap: pretty; outline: none; border-radius: var(--s1); }
+/* The words of an utterance still being spoken: faint until they are final. */
+.utterance.interim .text { color: var(--ink-3); }
 .utterance .text:focus { box-shadow: 0 0 0 var(--s1) var(--surface), 0 0 0 calc(var(--s1) + var(--hair)) var(--edge); background: var(--surface); }
 
 .segment { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s4); padding: var(--s3) var(--s4); border-radius: var(--r-ctl); background: var(--surface); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -609,6 +630,8 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
   .head .actions { grid-column: auto; grid-row: auto; padding-top: var(--s2); }
   .utterance { grid-template-columns: var(--col-time) minmax(0, 1fr); }
   .utterance .text { grid-column: 1 / -1; grid-row: 2; }
+  /* Words still being spoken have no time, so going on from the same speaker, their line above the text would be empty. */
+  .utterance.interim.continued > :not(.text) { display: none; }
   .clock { font-size: var(--fs-5); }
 }
 /* In a short window the title-to-memo block uses up the room for the body, so the whole session view scrolls. */

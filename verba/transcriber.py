@@ -176,12 +176,13 @@ class Transcriber:
             target = _segment(s, seg_id)
             if target is None or self._called_off():
                 return
-            # Whatever the segment held before goes, also when it turns out silent.
-            s["utterances"] = [u for u in s["utterances"] if u.get("segment") != seg_id]
+            # Whatever the segment held before goes, also when it turns out silent, and so do the
+            # utterances transcribed in real time over its stretch: these only stood in for it.
+            s["utterances"] = [u for u in s["utterances"] if u["segment"] != seg_id and not _stands_in(u, seg)]
             for u in utterances:
                 s["utterances"].append({"id": new_id(), "segment": seg_id, "speaker": u["speaker"],
                                         "start": round(seg["start"] + u["start"], 2),
-                                        "end": round(seg["start"] + u["end"], 2), "text": u["text"]})
+                                        "end": round(seg["start"] + u["end"], 2), "text": u["text"], "quick": False})
             s["utterances"].sort(key=lambda u: u["start"])
             if utterances and s["echo_removal"]:
                 # Utterances of the neighbouring segments are compared too, to catch echo across a boundary.
@@ -242,7 +243,7 @@ class Transcriber:
         seg = _segment(s, seg_id)
         if seg is None:
             return [], None
-        kept = [u for u in s["utterances"] if u.get("segment") != seg_id]
+        kept = [u for u in s["utterances"] if u["segment"] != seg_id and not _stands_in(u, seg)]
         new = [{**u, "start": seg["start"] + u["start"]} for u in utterances]
         if kept and not working:
             self._set(sid, seg_id, "working")
@@ -304,3 +305,8 @@ def apply_name_fixes(session: dict, fixes: list[tuple[str, str]], error: str | N
 
 def _segment(session: dict, seg_id: str) -> dict | None:
     return next((seg for seg in session["segments"] if seg["id"] == seg_id), None)
+
+
+def _stands_in(utterance: dict, seg: dict) -> bool:
+    """Whether an utterance transcribed in real time only fills the stretch of seg until seg is transcribed."""
+    return utterance["quick"] and utterance["segment"] is None and seg["start"] <= utterance["start"] < seg["end"]

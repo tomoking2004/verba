@@ -237,12 +237,14 @@ class Usage:
     counted here, and a limit becomes known from the response that says it was reached. That
     response also says how long to wait: the model is "blocked" until then, and nothing is sent to it.
     Requests made elsewhere with the same key cannot be counted.
+    The real-time model (realtime.py) is not asked by requests but streamed to: what is counted for it
+    is the seconds of audio sent (streamed). Its limit is not known; it is blocked once Google says so.
     """
 
     def __init__(self, path: Path) -> None:
         self._path = path
         self._lock = threading.Lock()
-        self._data = {"date": "", "used": {}, "limits": {}, "blocked": {}}
+        self._data = {"date": "", "used": {}, "streamed": {}, "limits": {}, "blocked": {}}
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
             self._data.update({k: saved[k] for k in self._data if k in saved})
@@ -266,9 +268,24 @@ class Usage:
         """
         with self._lock:
             self._roll()
-            back = datetime.now() + timedelta(seconds=seconds) if seconds > 0 else _next_reset()
             self._data["limits"][model] = limit
-            self._data["blocked"][model] = back.isoformat(timespec="seconds")
+            self._block(model, seconds)
+            self._save()
+
+    def stream(self, model: str, seconds: float) -> None:
+        """Count seconds of audio streamed to a model."""
+        if seconds <= 0:
+            return
+        with self._lock:
+            self._roll()
+            self._data["streamed"][model] = round(self._data["streamed"].get(model, 0) + seconds, 1)
+            self._save()
+
+    def stream_exhausted(self, model: str) -> None:
+        """Record that Google said a streamed-to model is out of quota. It is blocked until the daily counts reset."""
+        with self._lock:
+            self._roll()
+            self._block(model, 0)
             self._save()
 
     def blocked(self) -> dict:
@@ -278,18 +295,23 @@ class Usage:
             return dict(self._data["blocked"])
 
     def snapshot(self) -> dict:
-        """Return today's counts, the known limits and the blocked models, per model."""
+        """Return today's counts (requests, and seconds streamed), the known limits and the blocked models, per model."""
         with self._lock:
             self._roll()
-            return {key: dict(self._data[key]) for key in ("used", "limits", "blocked")}
+            return {key: dict(self._data[key]) for key in ("used", "streamed", "limits", "blocked")}
 
     def _roll(self) -> None:
         """Start the count anew on a new day, and let go of the blocks whose time has come."""
         today = _pacific_today().isoformat()  # The daily count resets at midnight Pacific time.
         if self._data["date"] != today:
-            self._data.update(date=today, used={})
+            self._data.update(date=today, used={}, streamed={})
         now = datetime.now().isoformat(timespec="seconds")
         self._data["blocked"] = {m: back for m, back in self._data["blocked"].items() if str(back) > now}
+
+    def _block(self, model: str, seconds: float) -> None:
+        """Block a model for seconds, or until the daily counts reset if 0 (call with the lock held)."""
+        back = datetime.now() + timedelta(seconds=seconds) if seconds > 0 else _next_reset()
+        self._data["blocked"][model] = back.isoformat(timespec="seconds")
 
     def _save(self) -> None:
         try:

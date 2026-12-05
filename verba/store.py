@@ -12,6 +12,13 @@ A segment starts as "queued", is "working" while Gemini transcribes it, and ends
 "silent" (nothing was said, so it was not sent), "error" or "stopped" (the user called the
 transcription off). A retry puts the last two back to "queued". model is the id of the model that
 transcribed a segment.
+An utterance belongs to the segment it was transcribed in (segment), and quick tells whether it was
+transcribed in real time while recording (realtime.py). Such an utterance belongs to no segment while
+the recording goes on. In a recording transcribed while it goes on, it fills the stretch no segment
+has covered yet, and gives way to the segment's utterances once that segment is done. In one
+transcribed afterwards, the quick utterances become the first version once the recording has ended
+and the last of them is in: one "done" segment covering the whole recording, made by
+config.REALTIME_MODEL, holds them. A re-transcription then starts at once, unless it was called off.
 transcribed_at is when the transcript was completed, and names_error is the reason proper
 nouns could not be fixed.
 A re-transcription keeps the transcript it replaces (segments, utterances, transcribed_at,
@@ -93,8 +100,16 @@ def _from_2(session: dict) -> dict:
     return session
 
 
-SCHEMA = 3
-UPGRADES = {1: _from_1, 2: _from_2}  # Each takes a session in shape n to shape n + 1.
+def _from_3(session: dict) -> dict:
+    """v0.5.0 → v0.6.0: utterances transcribed in real time."""
+    for version in [session, *session["versions"]]:
+        for u in version["utterances"]:
+            u["quick"] = False
+    return session
+
+
+SCHEMA = 4
+UPGRADES = {1: _from_1, 2: _from_2, 3: _from_3}  # Each takes a session in shape n to shape n + 1.
 
 
 def _schema_of(session: dict) -> int:
@@ -329,6 +344,12 @@ def show_version(session: dict, versions: list[dict], index: int) -> None:
     """Make versions (every version, in order) the session's, showing the one at index."""
     rest = list(versions)
     session.update(rest.pop(index), versions=rest, version=index)
+
+
+def start_redo(session: dict) -> None:
+    """Keep the shown transcript as a version, and show a new empty one after the last, to be transcribed again."""
+    session.update(versions=versions_of(session), version=len(session["versions"]) + 1, redo_from=session["version"],
+                   segments=[], utterances=[], transcribed_at=None, names_error=None)
 
 
 def _fold(text: str) -> str:

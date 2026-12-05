@@ -12,7 +12,8 @@ const FADE = 200;  // Time for a toast to fade out (a little longer than --dur i
 /* The only icons outside the set are the two glyphs inside the round play button (index.html): filled, on a 12 grid, because a stroke is too thin on a filled disc. */
 const MIC = '<rect x="6" y="2" width="4" height="7.5" rx="2"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2"/>';
 const SPEAKER = '<path d="M2.5 6.2h2.3L8 3.5v9L4.8 9.8H2.5z"/><path d="M10.5 6a2.8 2.8 0 0 1 0 4M12.3 4.2a5.4 5.4 0 0 1 0 7.6"/>';
-const SLASH = '<path d="M2.5 2.5l11 11"/>';  // Drawn over a track's icon while the track is muted
+const QUICK = '<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h6M11 10v3"/>';  // Lines of text, a caret after the last: words written as they are spoken
+const SLASH = '<path d="M2.5 2.5l11 11"/>';  // Drawn over a track's icon while the track is muted, and over QUICK while real-time transcription is off
 const ICONS = {
   plus: '<path d="M8 3v10M3 8h10"/>',
   gear: '<path d="M12.78 6.52 L14.50 6.88 L14.50 9.12 L12.78 9.48 L12.42 10.33 L13.39 11.81 L11.81 13.39 L10.33 12.42 L9.48 12.78 L9.12 14.50 L6.88 14.50 L6.52 12.78 L5.67 12.42 L4.19 13.39 L2.61 11.81 L3.58 10.33 L3.22 9.48 L1.50 9.12 L1.50 6.88 L3.22 6.52 L3.58 5.67 L2.61 4.19 L4.19 2.61 L5.67 3.58 L6.52 3.22 L6.88 1.50 L9.12 1.50 L9.48 3.22 L10.33 3.58 L11.81 2.61 L13.39 4.19 L12.42 5.67Z"/><circle cx="8" cy="8" r="2"/>',
@@ -28,6 +29,7 @@ const ICONS = {
   chevron: '<path d="M4.5 6.5 8 10l3.5-3.5"/>',
   mic: MIC, micOff: MIC + SLASH,
   speaker: SPEAKER, speakerOff: SPEAKER + SLASH,
+  quick: QUICK, quickOff: QUICK + SLASH,
   pause: '<path d="M6 3.5v9M10 3.5v9"/>',
   play: '<path d="M5 3.3v9.4L12.5 8z"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1"/>',
@@ -72,7 +74,8 @@ function dateLabel(iso) {
   const d = new Date(iso);
   return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]}) ${timeLabel(d)}`;
 }
-const modelName = (id) => config.models.find((m) => m.id === id)?.name || id;
+/* The name of a model: one to choose, or the one that transcribes as the words are spoken (it made the first version of a recording transcribed afterwards). */
+const modelName = (id) => [...config.models, config.realtime_model].find((m) => m.id === id)?.name || id;
 /* When an artifact was made, and by which model (HTML): the time, and apart from it the model that made most of it.
    ids holds the model of each part (a segment of a transcript, a request of a translation), in order; unit names the parts. When others made some parts, "ほか" follows, and hovering it lists the models with their counts. */
 function madeLabel(iso, ids, unit = "区間") {
@@ -108,9 +111,9 @@ function confirmCopied(button) {
   svg.outerHTML = icon("check").replace('class="icon"', 'class="icon drawn"');
   setTimeout(() => { const now = button.querySelector("svg"); if (now) now.outerHTML = icon("copy"); }, 1600);
 }
-/* A disabled button tells why (HTML) when its wrapper (.why) is hovered: a disabled button itself gets no mouse events. An empty reason enables the button. */
+/* A disabled button (or checkbox) tells why (HTML) when its wrapper (.why) is hovered: a disabled control itself gets no mouse events. An empty reason enables it. */
 function setWhy(button, reason) {
-  const tip = button.parentElement.querySelector(".tip");
+  const tip = button.closest(".why").querySelector(".tip");
   button.disabled = !!reason; tip.innerHTML = reason; tip.hidden = !reason;
 }
 /* The same for a button drawn from a string. end: the button sits at the right end of its row, so the reason opens leftwards. */
@@ -251,6 +254,7 @@ function showNew() {
   opening++; current = null; releaseAudio(); renderList(); show("newView");
   fillDevices(); refreshDevices();
   $("liveOn").checked = config.settings.live; $("liveOff").checked = !config.settings.live;
+  showNewRealtime();
   showNewMute();
   $("recordingStart").disabled = !!live;
   $("newTitle").focus();
@@ -280,6 +284,7 @@ $("echoCheck").addEventListener("change", () => saveSettings({ echo_removal: $("
 $("micSelect").addEventListener("change", () => saveSettings({ mic: $("micSelect").value || null }));
 $("speakerSelect").addEventListener("change", () => saveSettings({ speaker: $("speakerSelect").value || null }));
 for (const id of ["liveOn", "liveOff"]) $(id).addEventListener("change", () => saveSettings({ live: $("liveOn").checked }));
+$("newRealtime").addEventListener("change", () => saveSettings({ realtime: $("newRealtime").checked }));
 async function saveSettings(changes) {
   try { config.settings = await api("POST", "/api/settings", changes); } catch (e) { fail(e); }
 }
@@ -391,6 +396,85 @@ for (const b of [$("muteMe"), $("muteOther")]) b.addEventListener("click", async
   pollState();
 });
 
+/* ---------- Real-time transcription ---------- */
+/* Each track not muted can also be streamed to the real-time model, whose words appear as they are spoken. It is turned on or off for the next recording (new-recording view) and at any moment while recording (the recording bar); both save the setting. While the model is out of its free quota, it cannot be turned on. */
+const NO_REALTIME = { on: false, status: {}, interim: {}, notice: null };
+/* Why real-time transcription cannot be turned on now (HTML), or "" when it can. */
+function realtimeBlocked() {
+  const until = model?.blocked[config.realtime_model.id];
+  return until ? `Gemini の無料枠の上限に達しました。${backSentence(until)}` : "";
+}
+/* Out of quota, it does not start with the next recording (the setting is kept for when it comes back), so it shows off. */
+function showNewRealtime() {
+  const box = $("newRealtime"), why = realtimeBlocked();
+  setWhy(box, why);
+  box.checked = !why && config.settings.realtime;
+}
+function showRealtime() {
+  const b = $("realtime"), rt = live.realtime, on = rt.on;
+  // While a stream connects (or connects again after losing its connection), the spinner takes the place of the icon.
+  const waiting = on ? Object.values(rt.status).find((s) => s === "connecting" || s === "retrying") || "" : "";
+  const why = on ? "" : realtimeBlocked(), shown = `${on} ${waiting} ${!!why}`;
+  setWhy(b, why);
+  if (b.dataset.shown === shown) return;
+  b.dataset.shown = shown;
+  b.innerHTML = `${waiting ? '<span class="spinner"></span>' : icon(on ? "quick" : "quickOff")}リアルタイム`;
+  b.classList.toggle("off", !on);
+  b.setAttribute("aria-pressed", on);
+  b.title = why ? "" : waiting === "retrying" ? "Gemini に接続し直しています" : waiting ? "Gemini に接続しています"
+    : on ? "リアルタイムの文字起こしを止める" : "リアルタイムの文字起こしを始める";
+}
+let realtimeAsked;  // On or off, asked of the server and not answered yet. Until then it stands over what a poll says.
+let realtimeOpen = 0;  // How many requests are unanswered: the last one asked stands until all are answered.
+let realtimeSent = Promise.resolve();  // The last request. The next waits for it, so the server ends with the last one asked.
+$("realtime").addEventListener("click", async () => {
+  const on = !live.realtime.on;
+  realtimeAsked = live.realtime.on = on; renderRecordingBar();
+  realtimeOpen++;
+  realtimeSent = realtimeSent.then(() => api("POST", "/api/recording/realtime", { on })).then(() => { config.settings.realtime = on; }, fail);
+  await realtimeSent;
+  if (!--realtimeOpen) realtimeAsked = undefined;
+  pollState();
+});
+let realtimeNoticeSeen;  // seq of the last time real-time transcription gave up, told. Unset until the first poll, whose notice is old news.
+function tellRealtimeGaveUp(rt) {
+  const notice = rt?.notice;
+  if (realtimeNoticeSeen === undefined) realtimeNoticeSeen = notice ? notice.seq : null;
+  else if (notice && notice.seq !== realtimeNoticeSeen) { realtimeNoticeSeen = notice.seq; toast(notice.text, true); }
+}
+
+/* The words of the utterance each track is in the middle of (not final yet) follow the last utterance, faint. They change twice a second, so only their rows are redrawn, without motion. */
+const TRACK_OF = { [ME]: "me", [OTHER]: "other" }, SPEAKER_OF = { me: ME, other: OTHER };
+let interimRefresh = null;  // The session asked again when the words of a track ended: they have become an utterance.
+function showInterim(settled = false) {
+  const box = $("interim");
+  if (!box) return;
+  const rt = live && live.session === current.id ? live.realtime : NO_REALTIME, words = rt.on ? rt.interim : {};
+  const rows = Object.fromEntries([...box.children].map((el) => [el.dataset.track, el]));
+  // Ended words stay until the session that holds them as an utterance is drawn, so that they never blink out.
+  if (!settled && !interimRefresh && Object.keys(rows).some((k) => !words[k])) {
+    interimRefresh = refreshSession(false).finally(() => { interimRefresh = null; showInterim(true); });
+  }
+  const pane = $("transcriptPane"), nearBottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
+  // The track that spoke last goes first: its words go on from its last utterance.
+  let prev = box.dataset.after, i = 0;
+  for (const k of TRACK_OF[prev] === "other" ? ["other", "me"] : ["me", "other"]) {
+    let el = rows[k];
+    const text = words[k] || (el && !settled ? el.lastChild.textContent : "");
+    if (!text) { el?.remove(); continue; }
+    if (!el) {
+      el = document.createElement("div");
+      el.dataset.track = k;
+      el.innerHTML = `<span class="time"></span><span class="speaker ${k}">${SPEAKER_OF[k]}</span><div class="text"></div>`;
+    }
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+    el.className = "utterance interim" + (prev === SPEAKER_OF[k] ? " continued" : "");
+    if (el.lastChild.textContent !== text) el.lastChild.textContent = text;
+    prev = SPEAKER_OF[k]; i++;
+  }
+  if (nearBottom) pane.scrollTop = pane.scrollHeight;
+}
+
 /* ---------- Recording ---------- */
 /* Before the first recording, the user is told once that what is recorded goes to Gemini. Backing out asks again next time. */
 async function toldOfSending() {
@@ -439,8 +523,10 @@ function renderRecordingBar() {
     pause.className = live.paused ? "pearl" : "";
   }
   showLiveSegment();
+  showInterim();
   showMute($("muteMe"), live.muted.me, ME);
   showMute($("muteOther"), live.muted.other, OTHER);
+  showRealtime();
   const level = (v, muted) => `scaleX(${live.paused || muted ? 0 : Math.min(1, Math.sqrt(v) * 2.6)})`;
   $("levelMe").style.transform = level(live.levels.me, live.muted.me);
   $("levelOther").style.transform = level(live.levels.other, live.muted.other);
@@ -524,7 +610,8 @@ function renderSession(scrollTop) {
   renderSummary();
 }
 
-let shownUtterances = { session: null, ids: new Set() };  // The utterances drawn last time. Only newly arrived ones get the entrance animation.
+/* The utterances drawn last time. Only newly arrived ones get the entrance animation, but not those transcribed in real time: their words were on screen already, as they were spoken. */
+let shownUtterances = { session: null, ids: new Set() };
 let transcribing = { session: null, busy: false };  // Whether an ended recording was being transcribed at the last draw
 function renderTranscript(scrollTop) {
   const pane = $("transcriptPane"), box = $("transcriptRows");
@@ -550,7 +637,7 @@ function renderTranscript(scrollTop) {
   for (const it of items) {
     if (it.seg) { box.appendChild(segmentRow(it.seg)); prev = null; continue; }
     const u = it.u, el = document.createElement("div");
-    el.className = "utterance" + (prev === u.speaker ? " continued" : "") + (known && !known.has(u.id) ? " arrive" : "");
+    el.className = "utterance" + (prev === u.speaker ? " continued" : "") + (known && !known.has(u.id) && !u.quick ? " arrive" : "");
     el.dataset.start = u.start;
     el.innerHTML = `<button class="time" title="ここから再生">${clock(u.start)}</button>`
       + `<button class="speaker ${u.speaker === ME ? "me" : "other"}" title="話者を入れ替え">${u.speaker}</button>`
@@ -582,9 +669,12 @@ function renderTranscript(scrollTop) {
   const rec = live && live.session === current.id;
   if (rec) {
     const last = current.segments.length ? current.segments[current.segments.length - 1].end : 0;
+    // The words being spoken follow the last utterance (showInterim()).
+    box.insertAdjacentHTML("beforeend", `<div id="interim" data-after="${esc(prev || "")}"></div>`);
     // The stretch recorded since the last segment waits like a queued one. A recording transcribed afterwards has none: its row is a plain sentence.
     box.insertAdjacentHTML("beforeend", `<div class="segment" id="liveSegment" data-from="${last}">${current.live ? '<span class="spinner idle"></span>' : ""}<p></p></div>`);
     showLiveSegment();
+    showInterim();
   }
   if (!box.children.length) box.innerHTML = `<p class="empty">発話はありません</p>`;
   if (scrollTop) pane.scrollTop = rec ? pane.scrollHeight : 0;
@@ -611,8 +701,10 @@ function setStep(button, reason) {
 function showLiveSegment() {
   const row = $("liveSegment");
   if (!row || !live) return;
-  // A recording transcribed afterwards has no segment in the making: the row says when its transcript comes.
-  row.querySelector("p").textContent = current.live ? `${clock(+row.dataset.from)}–${clock(live.seconds)} ${live.paused ? "一時停止中" : "録音中"}` : "文字起こしは録音の停止後に作ります";
+  // A recording transcribed afterwards has no segment in the making: the row says when its transcript comes. Words transcribed in real time are not that transcript, but a quicker one before it.
+  const quick = live.realtime.on || current.utterances.some((u) => u.quick);
+  row.querySelector("p").textContent = current.live ? `${clock(+row.dataset.from)}–${clock(live.seconds)} ${live.paused ? "一時停止中" : "録音中"}`
+    : `${quick ? "高精度の" : ""}文字起こしは録音の停止後に作ります`;
 }
 
 function segmentRow(seg) {
@@ -1047,12 +1139,17 @@ function openSettings() {
   $("segmentSeconds").value = config.settings.segment_seconds;
   showTheme(config.settings.theme);
   // The rows are laid out at once and the counts filled in when they arrive, so the dialog does not grow after it has appeared.
-  const usageRows = (count) => config.models.map((m) => `<span>${esc(m.name)}</span>${count(m)}`).join("");
+  // The models to choose count requests; the real-time one, last, counts the minutes of sound streamed to it.
+  const usageRows = (count) => [...config.models, config.realtime_model].map((m) => `<span>${esc(m.name)}</span>${count(m)}`).join("");
   $("usage").innerHTML = usageRows(() => "<span></span>");
   // The limit is known only once Google has reported it; until then the count stands alone.
-  api("GET", "/api/usage").then(({ used, limits, blocked }) => {
+  api("GET", "/api/usage").then(({ used, streamed, limits, blocked }) => {
     $("usage").innerHTML = usageRows((m) => {
       if (blocked[m.id]) return `<span class="full">上限に到達（${backLabel(blocked[m.id])} に回復）</span>`;
+      if (m === config.realtime_model) {
+        const seconds = streamed[m.id] || 0;
+        return `<span>${seconds ? Math.max(1, Math.round(seconds / 60)) : 0} 分</span>`;  // A few seconds count as a minute, not as none.
+      }
       const count = `${used[m.id] || 0} 回`, max = limits[m.id];
       return `<span>${max ? `${count} ／ 上限 ${max} 回` : count}</span>`;
     });
@@ -1156,13 +1253,17 @@ async function pollState() {
     live = st.recording;
     if (live) {
       Object.assign(live.muted, muteAsked);
+      live.realtime ||= { ...NO_REALTIME };
+      if (realtimeAsked !== undefined) live.realtime.on = realtimeAsked;
       // On first sight of a recording (the app may have been reopened in its middle), the other side counts as listened to all along. Muted time is not listening.
       if (heard.session !== live.session) heard = { session: live.session, peak: 0, seconds: live.seconds, at: live.seconds };
       else if (!live.muted.other) heard.seconds += live.seconds - heard.at;
       heard.at = live.seconds;
       heard.peak = Math.max(heard.peak, live.levels.other);
     }
+    tellRealtimeGaveUp(live?.realtime);
     showModel(st.model);
+    if (!$("newView").hidden) showNewRealtime();  // It may have run out of quota, or come back.
     update = st.update;
     if (update.error) toast(update.error, true);  // Told once: the server forgets it once it has been read.
     renderUpdate();

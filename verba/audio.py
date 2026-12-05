@@ -36,6 +36,8 @@ QUIET = 0.006  # An RMS level below this is not speech.
 LOSSLESS_SECONDS = 210
 
 SegmentCallback = Callable[[float, float, np.ndarray, np.ndarray], None]
+# Called with the recorded time (seconds) at which the audio starts, and the audio of each track that is not muted.
+AudioCallback = Callable[[float, dict[str, np.ndarray]], None]
 
 
 def list_devices() -> dict:
@@ -244,12 +246,16 @@ class Capture:
     With segment_seconds None, nothing is cut and no audio is held in memory (an hour of two
     tracks would be about 460 MB): the recording is cut from its file once it has ended.
     A muted track is recorded as silence.
+    on_audio, if given, is handed the audio as it is written (real-time transcription), on the
+    aligner's thread: it must return at once. A muted track is left out, and nothing is handed while paused.
     """
 
     def __init__(self, path: Path, mic_id: str | None, speaker_id: str | None,
-                 segment_seconds: int | None, on_segment: SegmentCallback, muted: dict | None = None) -> None:
+                 segment_seconds: int | None, on_segment: SegmentCallback, muted: dict | None = None,
+                 on_audio: AudioCallback | None = None) -> None:
         self.path = path
         self.on_segment = on_segment
+        self.on_audio = on_audio
         self.live = segment_seconds is not None  # Whether segments are cut while recording
         self.muted = {"me": False, "other": False}
         self.frames = 0  # Frames written so far = recorded time (does not advance while paused)
@@ -303,8 +309,9 @@ class Capture:
             raise
 
     def pause(self) -> None:
-        """Stop taking in audio until resume()."""
-        self.paused = True
+        """Stop taking in audio until resume(). Once this returns, on_audio is not called until then."""
+        with self._step_lock:
+            self.paused = True
         self._mic.set_accepting(False)
         self._system.set_accepting(False)
 
@@ -317,7 +324,10 @@ class Capture:
         self._system.set_accepting(True)
 
     def set_muted(self, me: bool | None = None, other: bool | None = None) -> None:
-        """Mute or unmute a track from here on. None leaves a track as it is."""
+        """Mute or unmute a track from here on. None leaves a track as it is.
+
+        Once this returns, on_audio is not handed a track just muted.
+        """
         with self._step_lock:
             self.muted = {"me": self.muted["me"] if me is None else bool(me),
                           "other": self.muted["other"] if other is None else bool(other)}
@@ -372,6 +382,12 @@ class Capture:
         mic = np.zeros(n, dtype="float32") if self.muted["me"] else mic[:n]
         system = np.zeros(n, dtype="float32") if self.muted["other"] else system[:n]
         self._file.write(np.stack([mic, system], axis=1))
+        if self.on_audio is not None and not self.paused:
+            heard = {key: x for key, x in (("me", mic), ("other", system)) if not self.muted[key]}
+            try:
+                self.on_audio(self.frames / SAMPLE_RATE, heard)
+            except Exception:  # noqa: BLE001  The recording goes on without it.
+                log.exception("audio callback failed")
         self.frames += n
         if self._window is None:
             return

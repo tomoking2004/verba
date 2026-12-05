@@ -64,6 +64,9 @@ MODELS = [
     {"id": "gemini-flash-lite-latest", "name": "Gemini Flash-Lite 最新版", "note": "高速・軽量", "careful": False},
 ]
 MODEL_IDS = [m["id"] for m in MODELS]
+# The model that transcribes while recording, as the words are spoken (realtime.py). Not one to choose:
+# it is the only one served for streaming audio in, and it does nothing else.
+REALTIME_MODEL = {"id": "gemini-3.5-transcribe-live", "name": "Gemini 3.5 Transcribe Live"}
 
 # Colour themes: a ground and a metal, chosen together, for the screen and the icon alike. Their
 # colours are in ui/style.css (themes.py reads them from there). The first is the default.
@@ -86,6 +89,9 @@ DEFAULT_SETTINGS = {
     # Whether a recording is transcribed while it goes on (in segments of segment_seconds). If not,
     # nothing is sent until it ends, and the whole is then cut into long pieces (BATCH_SECONDS).
     "live": True,
+    # Whether a recording is also transcribed as the words are spoken (realtime.py). It can be turned on
+    # and off while recording, and the last state is where the next recording starts.
+    "realtime": False,
     "mic": None,  # None = the Windows default device
     "speaker": None,
     "echo_removal": False,  # The other side is heard through speakers: remove its echo in the mic (echo.py)
@@ -101,7 +107,7 @@ def _checked(key: str, value):
     """Return the setting value in a usable form, or raise ValueError or TypeError if it cannot be used."""
     if (key == "model" and value not in MODEL_IDS) or (key == "theme" and value not in THEME_IDS):
         raise ValueError(key)
-    if key in ("echo_removal", "live", "send_notice_seen"):
+    if key in ("echo_removal", "live", "realtime", "send_notice_seen"):
         return bool(value)
     if key == "segment_seconds":
         return max(20, min(180, int(value)))

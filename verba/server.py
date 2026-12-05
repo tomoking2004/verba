@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
-from .config import LANGUAGES, MODELS, THEME_IDS, THEMES, UI_DIR, VERSION
+from .config import LANGUAGES, MODELS, REALTIME_MODEL, THEME_IDS, THEMES, UI_DIR, VERSION
 from .controller import Controller
 from .errors import UserError
 from .store import NotFound
@@ -49,8 +49,9 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
 
     @route("GET", "/api/config")
     def _config(h, body):
-        return {"settings": controller.settings.all(), "models": MODELS, "themes": THEMES, "languages": LANGUAGES,
-                "sessions_dir": str(controller.store.root), "version": VERSION, "newer": controller.store.newer(),
+        return {"settings": controller.settings.all(), "models": MODELS, "realtime_model": REALTIME_MODEL,
+                "themes": THEMES, "languages": LANGUAGES, "sessions_dir": str(controller.store.root),
+                "version": VERSION, "newer": controller.store.newer(),
                 "updated_from": updated_from}
 
     @route("POST", "/api/update")
@@ -95,6 +96,11 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
     @route("POST", "/api/recording/mute")
     def _mute(h, body):
         controller.mute(body.get("me"), body.get("other"))
+        return {"ok": True}
+
+    @route("POST", "/api/recording/realtime")
+    def _realtime(h, body):
+        controller.set_realtime(body.get("on"))
         return {"ok": True}
 
     @route("POST", "/api/recording/pause")

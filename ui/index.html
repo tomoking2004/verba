@@ -94,17 +94,25 @@
             <span class="tip" role="tooltip" id="echoTip">イヤホンを使わず、相手の声をスピーカーから出して聞くときに<span class="nowrap">印を付けます。</span>マイクにも入った相手の声を、<span class="nowrap">自分の発話から除きます。</span></span>
           </div>
         </div>
-        <!-- When the recording is transcribed is chosen beside the start. -->
+        <!-- How the recording is transcribed is chosen beside the start. -->
         <div class="actions">
-          <div class="live-pick">
-            <div class="field-head">
-              <span class="label" id="liveLabel">文字起こし</span>
-              <button type="button" class="help" aria-label="文字起こしの説明" aria-describedby="liveTip"><svg class="icon" data-icon="help"></svg></button>
-              <span class="tip up" role="tooltip" id="liveTip">「録音中に出す」は、録音しながら区間ごとに送り、文字が順に出ます。「録音後にまとめて」は、録音中は何も送らず、停止後に全体を約 <span class="nowrap">10 分</span>ずつ送ります。送る回数は<span class="nowrap">ずっと少なくなります。</span></span>
+          <div class="transcribe-pick">
+            <div class="live-pick">
+              <div class="field-head">
+                <span class="label" id="liveLabel">文字起こし</span>
+                <button type="button" class="help" aria-label="文字起こしの説明" aria-describedby="liveTip"><svg class="icon" data-icon="help"></svg></button>
+                <span class="tip up" role="tooltip" id="liveTip">「録音中に出す」は、録音しながら区間ごとに送り、文字が順に出ます。「録音後にまとめて」は、停止後に全体を約 <span class="nowrap">10 分</span>ずつ送ります。送る回数は<span class="nowrap">ずっと少なくなります。</span></span>
+              </div>
+              <div class="choice" role="radiogroup" aria-labelledby="liveLabel">
+                <label><input type="radio" name="live" id="liveOn">録音中に出す</label>
+                <label><input type="radio" name="live" id="liveOff">録音後にまとめて</label>
+              </div>
             </div>
-            <div class="choice" role="radiogroup" aria-labelledby="liveLabel">
-              <label><input type="radio" name="live" id="liveOn">録音中に出す</label>
-              <label><input type="radio" name="live" id="liveOff">録音後にまとめて</label>
+            <!-- Real-time transcription goes with either choice: it adds quick words to the transcript made as chosen. -->
+            <div class="field-head realtime-pick">
+              <span class="why"><label class="check"><input type="checkbox" id="newRealtime">リアルタイム</label><span class="tip up" role="tooltip" hidden></span></span>
+              <button type="button" class="help" aria-label="リアルタイムの説明" aria-describedby="realtimeTip"><svg class="icon" data-icon="help"></svg></button>
+              <span class="tip up" role="tooltip" id="realtimeTip">話した言葉を、すぐに文字にします。速いぶん、誤りは<span class="nowrap">多めです。</span>「録音中に出す」では、区間の文字起こしが届くと、その文字に<span class="nowrap">替わります。</span>「録音後にまとめて」では、停止後の文字起こしとは別の版として<span class="nowrap">残ります。</span></span>
             </div>
           </div>
           <button class="primary large" id="recordingStart">録音を開始</button>
@@ -124,7 +132,11 @@
       </div>
 
       <div class="recording-bar" id="recordingBar" hidden>
-        <span class="recording-state" id="recordingState"><i class="dot"></i><span id="recordingLabel">録音中</span></span>
+        <!-- What the recording is doing: recording or paused, and, under it, whether the words also appear as they are spoken (a toggle). -->
+        <div class="recording-status">
+          <span class="recording-state" id="recordingState"><i class="dot"></i><span id="recordingLabel">録音中</span></span>
+          <span class="why"><button type="button" class="realtime" id="realtime" aria-pressed="false"></button><span class="tip" role="tooltip" hidden></span></span>
+        </div>
         <span class="clock" id="recordingClock">00:00</span>
         <div class="meters">
           <button type="button" class="mute me" id="muteMe" data-track="me"></button><span class="meter me"><i id="levelMe"></i></span>
@@ -263,9 +275,9 @@
     </div>
     <div>
       <div class="field-head">
-        <span class="label">今日の利用回数</span>
-        <button type="button" class="help" aria-label="今日の利用回数の説明" aria-describedby="usageTip"><svg class="icon" data-icon="help"></svg></button>
-        <span class="tip" role="tooltip" id="usageTip">このアプリが今日 Gemini から応答を受けた回数です。区間 <span class="nowrap">1 つ</span>、固有名詞の直し、要約が、それぞれ <span class="nowrap">1 回</span>になります（応答が時間内に返らなかった分も数えます）。同じキーをほかで使った分は数えないので、この回数より早く上限に達することがあります。上限は、Google が知らせたときに分かり、それからは回数に並べて出します。回数は、日本時間の <span class="nowrap">17 時</span>（夏時間の間は <span class="nowrap">16 時</span>）に <span class="nowrap">0 に戻ります。</span></span>
+        <span class="label">今日の利用</span>
+        <button type="button" class="help" aria-label="今日の利用の説明" aria-describedby="usageTip"><svg class="icon" data-icon="help"></svg></button>
+        <span class="tip" role="tooltip" id="usageTip">このアプリが今日 Gemini から応答を受けた回数です。区間 <span class="nowrap">1 つ</span>、翻訳の依頼 <span class="nowrap">1 つ</span>、固有名詞の直し、要約が、それぞれ <span class="nowrap">1 回</span>になります（応答が時間内に返らなかった分も数えます）。リアルタイムの文字起こしは、送った音声の長さを分で<span class="nowrap">出します。</span>同じキーをほかで使った分は数えないので、この回数より早く上限に達することがあります。上限は、Google が知らせたときに分かり、それからは回数に並べて出します。回数は、日本時間の <span class="nowrap">17 時</span>（夏時間の間は <span class="nowrap">16 時</span>）に <span class="nowrap">0 に戻ります。</span></span>
       </div>
       <div class="usage" id="usage"></div>
       <a class="external" href="https://ai.dev/rate-limit" target="_blank" rel="noopener">Google の画面で上限を確かめる</a>
