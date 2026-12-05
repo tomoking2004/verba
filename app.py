@@ -3,6 +3,8 @@
 Starts the local API server and opens its UI in a native window (WebView2).
 Launched with pythonw.exe there is no console (the shortcuts do so).
 build.bat turns it into a standalone exe, which runs on a PC without Python and can be carried on a USB drive.
+The exe updates itself to the latest release (verba/update.py): it quits, and the new exe is started
+with --updated-from <the old version>.
 """
 
 from __future__ import annotations
@@ -12,14 +14,18 @@ import ctypes.wintypes
 import http.client
 import json
 import logging
+import os
 import socket
+import subprocess
 import sys
 import threading
+import time
 from logging.handlers import RotatingFileHandler
 
 sys.dont_write_bytecode = True  # Running from source must not leave __pycache__ in the repository.
 from verba.config import APP_NAME, LOG_PATH, PORT, VERSION, WEBVIEW_DIR  # noqa: E402
 from verba.themes import icon_path, palette  # noqa: E402
+from verba.update import Updater, parse_version  # noqa: E402
 
 log = logging.getLogger("app")
 
@@ -168,6 +174,34 @@ def port_message() -> str:
     return PORT_TAKEN
 
 
+def updated_from() -> str | None:
+    """Return the version this process replaced, when an update started it (--updated-from 0.3.0)."""
+    args = sys.argv[1:]
+    if "--updated-from" in args[:-1]:
+        version = args[args.index("--updated-from") + 1]
+        return version if parse_version(version) else None
+    return None
+
+
+def wait_for_port(seconds: float = 10) -> None:
+    """Wait a little for the port to be freed by the process this one replaced."""
+    deadline = time.monotonic() + seconds
+    while port_in_use() and time.monotonic() < deadline:
+        time.sleep(0.25)
+
+
+def relaunch() -> None:
+    """Start the exe an update has put in place of this one, on its own."""
+    # A fresh onefile instance: without this, the child may take this process's extraction folder
+    # (sys._MEIPASS) as its own, and that folder is removed when this process exits.
+    env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
+    try:
+        subprocess.Popen([sys.executable, "--updated-from", VERSION], env=env, close_fds=True,
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    except OSError:
+        log.exception("cannot start the updated exe")
+
+
 def trust_windows() -> None:
     """Have Windows check the certificates of every HTTPS request (Gemini, GitHub), as a browser does.
 
@@ -185,7 +219,10 @@ def main() -> None:
     """Run the app until its window is closed."""
     setup_logging()
     trust_windows()
-    log.info("%s %s starting", APP_NAME, VERSION)
+    previous = updated_from()
+    log.info("%s %s starting%s", APP_NAME, VERSION, f" (updated from {previous})" if previous else "")
+    if previous:
+        wait_for_port()
     if port_in_use():
         alert(port_message())
         return
@@ -216,8 +253,20 @@ def main() -> None:
             if window is not None:
                 threading.Thread(target=window.destroy, daemon=True).start()
 
+    updated = threading.Event()
+
+    def on_updated() -> None:
+        """The new exe is in place: quit as on closing the window (the page saves its edits), then start it."""
+        updated.set()
+        if window is None:
+            quit_app()
+        else:
+            ask_page_to_quit()
+
+    updater = Updater(on_ready=on_updated)
     try:
-        server = make_server(controller, PORT, on_quit=quit_app, on_theme=dress.wear)
+        server = make_server(controller, PORT, on_quit=quit_app, on_theme=dress.wear,
+                             updater=updater, updated_from=previous)
     except OSError:  # Nothing answers on the port, yet it cannot be bound (reserved by Windows, for one).
         log.exception("cannot bind port %s", PORT)
         controller.shutdown()
@@ -226,6 +275,7 @@ def main() -> None:
     threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
     url = f"http://127.0.0.1:{PORT}/"
     log.info("serving %s", url)
+    updater.start()  # The exe only: clears what the last update left and looks for a newer release.
 
     try:
         import webview
@@ -278,6 +328,9 @@ def main() -> None:
         log.info("shutting down")
         controller.shutdown()
         server.shutdown()
+        server.server_close()  # Frees the port for the updated exe.
+        if updated.is_set():
+            relaunch()
 
 
 if __name__ == "__main__":

@@ -557,7 +557,8 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 [role="alertdialog"] h2 { color: var(--ink); }
 .dialog > p { color: var(--ink-2); line-height: var(--lh-body); }
 .dialog .actions { justify-content: flex-end; padding-top: var(--s2); }
-.dialog .version { margin-right: auto; font-size: var(--fs-1); color: var(--ink-3); }
+.dialog .version { margin-right: auto; display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-1); color: var(--ink-3); }
+.dialog .version .ghost { padding: 0 var(--s2); font-size: var(--fs-2); }
 .key-row { display: flex; gap: var(--s2); }
 .key-row button { height: var(--ctl-h-lg); }
 .usage { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s4); row-gap: var(--s1); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
@@ -606,5 +607,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* In a short window the title-to-memo block uses up the room for the body, so the whole session view scrolls. */
 @media (max-height: 560px) {
   #sessionView { overflow: auto; }
+  /* A dialog takes most of the height, so a toast told over it goes to the top, off its buttons. */
+  .modal:not([hidden]) ~ .toast { top: var(--s5); bottom: auto; }
   .pane { flex: none; overflow: visible; }
 }

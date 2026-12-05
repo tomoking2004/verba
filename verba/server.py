@@ -17,6 +17,7 @@ from .controller import Controller
 from .errors import UserError
 from .store import NotFound
 from .themes import icon_svg
+from .update import NO_UPDATE, NONE_NEWER, Updater
 
 log = logging.getLogger(__name__)
 
@@ -24,10 +25,16 @@ _SESSION = r"/api/sessions/([0-9_\-]+)"
 
 
 def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
-                on_theme: Callable[[str], None] = lambda theme: None) -> ThreadingHTTPServer:
-    """Build the server. on_quit is called when the UI asks to stop recording and quit, on_theme when the theme changes."""
+                on_theme: Callable[[str], None] = lambda theme: None,
+                updater: Updater | None = None, updated_from: str | None = None) -> ThreadingHTTPServer:
+    """Build the server. on_quit is called when the UI asks to stop recording and quit, on_theme when the theme changes.
+
+    updater finds and installs a newer release (None: nothing is ever offered); updated_from is the version
+    this one replaced, when an update started it.
+    """
     routes: list[tuple[str, re.Pattern, Callable]] = []
     host, origin = f"127.0.0.1:{port}", f"http://127.0.0.1:{port}"
+    begin_lock = threading.Lock()  # So a recording and an update are never both started
     settings_lock = threading.Lock()  # So the window wears the theme saved last when two changes cross
 
     def route(method: str, pattern: str):
@@ -38,12 +45,24 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
 
     @route("GET", "/api/state")
     def _state(h, body):
-        return controller.state()
+        return {**controller.state(), "update": updater.status() if updater else NO_UPDATE}
 
     @route("GET", "/api/config")
     def _config(h, body):
         return {"settings": controller.settings.all(), "models": MODELS, "themes": THEMES,
-                "sessions_dir": str(controller.store.root), "version": VERSION, "newer": controller.store.newer()}
+                "sessions_dir": str(controller.store.root), "version": VERSION, "newer": controller.store.newer(),
+                "updated_from": updated_from}
+
+    @route("POST", "/api/update")
+    def _update(h, body):
+        if updater is None:
+            raise UserError(NONE_NEWER)
+        with begin_lock:
+            return updater.install(recording=controller.state()["recording"] is not None)
+
+    @route("POST", "/api/update/cancel")
+    def _update_cancel(h, body):
+        return updater.cancel() if updater else NO_UPDATE
 
     @route("GET", "/api/devices")
     def _devices(h, body):
@@ -68,7 +87,10 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
 
     @route("POST", "/api/recording/start")
     def _start(h, body):
-        return controller.start(body.get("title", ""), body.get("memo", ""), body.get("muted"))
+        with begin_lock:
+            if updater and updater.busy():  # The update ends by restarting the app, which would cut the recording.
+                raise UserError("更新中は録音を始められません。更新を中止するか、終わるまでお待ちください")
+            return controller.start(body.get("title", ""), body.get("memo", ""), body.get("muted"))
 
     @route("POST", "/api/recording/mute")
     def _mute(h, body):

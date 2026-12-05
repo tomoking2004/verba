@@ -902,6 +902,58 @@ grip.addEventListener("keydown", (e) => {
   keepSideWidth();
 });
 
+/* ---------- Updating to a new release ---------- */
+/* A new release is offered on its own once, when it is first found (the check runs at startup, in the exe only), and from the settings any time after. The app downloads it, puts it in place of its own exe and starts again. */
+let update = { latest: null, phase: "idle", progress: 0 };  // update in /api/state
+let updateSent = false;  // The request to start the download is not answered yet.
+function renderUpdate() {
+  const u = update, busy = u.phase !== "idle";
+  $("updateOpen").hidden = !u.latest;
+  if (u.latest) $("updateOpen").textContent = `${u.latest.version} に更新`;
+  if ($("updateModal").hidden || !u.latest) return;
+  $("updateHead").textContent = `Verba ${u.latest.version} に更新しますか`;
+  $("updateBody").textContent = `${u.latest.title ? `新しい版「${u.latest.title}」が公開されています。` : "新しい版が公開されています。"}記録と設定は、そのまま引き継がれます。`;
+  $("updateNotes").href = u.latest.url;
+  // While downloading, the way back is to call the download off; once the new exe is being put in place, there is none.
+  $("updateLater").textContent = busy ? "中止" : "あとで";
+  $("updateLater").hidden = busy && u.phase !== "downloading";
+  const ok = $("updateOk");
+  ok.textContent = u.phase === "downloading" ? `ダウンロード中 ${Math.floor(u.progress * 100)}%` : busy ? "再起動しています" : "更新して再起動";
+  // While it is under way the button says so in its own words, so it gives no reason for being disabled.
+  const underWay = busy || updateSent;
+  setWhy(ok, live && !underWay ? "録音中は更新できません" : "");
+  if (underWay) ok.disabled = true;
+}
+function openUpdate() {
+  $("updateModal").hidden = false;
+  renderUpdate();
+  $("updateLater").focus();
+}
+function closeUpdate() {
+  $("updateModal").hidden = true;
+  if (!$("settingsModal").hidden) $("updateOpen").focus();
+}
+/* A release is offered on its own only once, and not over a recording or another dialog. */
+function offerUpdate() {
+  const version = update.latest?.version;
+  if ($("shell").hidden || !version || version === config.settings.update_seen || live
+      || !$("askModal").hidden || !$("settingsModal").hidden || !$("updateModal").hidden) return;
+  config.settings.update_seen = version;  // At once, so that the next poll does not offer it again before the save is answered
+  saveSettings({ update_seen: version });
+  openUpdate();
+}
+$("updateOpen").addEventListener("click", openUpdate);
+$("updateLater").addEventListener("click", async () => {
+  if (update.phase === "idle") return closeUpdate();
+  try { update = await api("POST", "/api/update/cancel"); if (update.error) toast(update.error, true); } catch (e) { fail(e); }
+  renderUpdate();
+});
+$("updateOk").addEventListener("click", async () => {
+  updateSent = true; renderUpdate();
+  try { update = await api("POST", "/api/update"); if (update.error) toast(update.error, true); } catch (e) { fail(e); }
+  updateSent = false; renderUpdate();
+});
+
 /* ---------- Settings ---------- */
 function openSettings() {
   $("segmentSeconds").value = config.settings.segment_seconds;
@@ -919,6 +971,7 @@ function openSettings() {
   }).catch(fail);
   $("sessionsDir").innerHTML = `<bdi>${esc(config.sessions_dir)}</bdi>`; $("sessionsDir").title = config.sessions_dir;
   $("appVersion").textContent = `Verba ${config.version}`;
+  renderUpdate();
   $("apiKey").value = ""; showKeySave();
   $("settingsModal").hidden = false;
   $("apiKey").focus();
@@ -951,7 +1004,8 @@ $("settingsClose").addEventListener("click", closeSettings);
 $("settingsModal").addEventListener("click", (e) => { if (e.target.id === "settingsModal") closeSettings(); });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("askModal").hidden) $("askCancel").click();
+  if (!$("updateModal").hidden) { if (!$("updateLater").hidden) $("updateLater").click(); }
+  else if (!$("askModal").hidden) $("askCancel").click();
   else if (!$("settingsModal").hidden) closeSettings();
   else if (menuOpen) { const button = menuOpen; showMenu(button, false); button.focus(); }
 });
@@ -960,7 +1014,7 @@ document.addEventListener("keydown", (e) => {
 /* Ctrl+F: search, Ctrl+N: new recording. Space and the arrows control playback; while a text field or a control has focus, the keys keep their own meaning there. */
 const SKIP = 5;  // Seconds the arrow keys skip
 document.addEventListener("keydown", (e) => {
-  if (!$("askModal").hidden || !$("settingsModal").hidden || $("shell").hidden || e.altKey) return;
+  if (!$("askModal").hidden || !$("settingsModal").hidden || !$("updateModal").hidden || $("shell").hidden || e.altKey) return;
   const key = e.key.toLowerCase();
   if (e.ctrlKey && key === "f") { e.preventDefault(); $("search").focus(); $("search").select(); return; }
   // Leaving the field first saves an edit in progress while its session is still the one on screen.
@@ -1021,6 +1075,10 @@ async function pollState() {
       heard.peak = Math.max(heard.peak, live.levels.other);
     }
     showModel(st.model);
+    update = st.update;
+    if (update.error) toast(update.error, true);  // Told once: the server forgets it once it has been read.
+    renderUpdate();
+    offerUpdate();
     if ((live && `${live.session}${live.paused}`) !== was) { renderList(); if (current) renderTranscript(false); }
     if (current) renderRecordingBar();
   } catch (e) { /* The server is down. */ }
@@ -1055,6 +1113,7 @@ async function startApp(linked) {
   setSideWidth(config.settings.side_width);  // Again, to tell the separator's place now that the sidebar is laid out
   await pollState();
   await loadList();
+  if (config.updated_from) toast(`Verba ${config.version} に更新しました`);
   // Sessions written by a later Verba are left out of the list; this says why they are missing.
   if (config.newer) toast(`${config.newer} 件の記録を開けませんでした。新しい版の Verba で作られています`, true);
   if (live) openSession(live.session);

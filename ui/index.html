@@ -249,7 +249,10 @@
       <span class="label">保存先</span>
       <div class="path" id="sessionsDir"></div>
     </div>
-    <div class="actions"><span class="version" id="appVersion"></span><button id="settingsClose">閉じる</button></div>
+    <div class="actions">
+      <span class="version"><span id="appVersion"></span><button class="ghost" id="updateOpen" hidden></button></span>
+      <button id="settingsClose">閉じる</button>
+    </div>
   </div>
 </div>
 
@@ -260,6 +263,18 @@
     <div class="actions">
       <button id="askCancel"></button>
       <button class="primary" id="askOk"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Offers a new release (app.js). -->
+<div class="modal" id="updateModal" hidden>
+  <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="updateHead" aria-describedby="updateBody">
+    <h2 id="updateHead"></h2>
+    <p><span id="updateBody"></span><br><a class="external" id="updateNotes" target="_blank" rel="noopener">変更点を見る</a></p>
+    <div class="actions">
+      <button id="updateLater"></button>
+      <span class="why end"><button class="primary" id="updateOk"></button><span class="tip up" role="tooltip" hidden></span></span>
     </div>
   </div>
 </div>

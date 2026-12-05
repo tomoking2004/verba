@@ -11,7 +11,9 @@ from pathlib import Path
 from .files import write_text
 
 APP_NAME = "Verba"
-VERSION = "0.3.0"  # The one place of the version: the settings dialog, app.log and the exe (build.ps1) read it.
+# The one place of the version: the settings dialog, app.log and the exe (build.ps1) read it, and the
+# exe compares it with the tag of the latest release on GitHub (update.py), so a release is tagged v<VERSION>.
+VERSION = "0.3.0"
 
 # Where the bundled files (the UI) live. In the exe this is the runtime extraction folder.
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -86,6 +88,7 @@ DEFAULT_SETTINGS = {
     "echo_window": 3.0,  # How far (seconds) around an utterance of mine to look for the other side's utterances
     "echo_threshold": 0.8,  # How much of the text must match to count as echo (0.5 to 1)
     "side_width": None,  # Width (CSS px) of the sidebar dragged by its divider; None = the default width
+    "update_seen": None,  # Version of the newest release the update dialog was shown for (update.py)
     "send_notice_seen": False,  # The user has been told, before a first recording, that recordings are sent to Gemini
 }
 
@@ -104,6 +107,8 @@ def _checked(key: str, value):
         return max(0.5, min(1.0, float(value)))
     if key == "side_width":  # The page narrows it further to fit the window.
         return None if value is None else max(120, min(1200, int(value)))
+    if key == "update_seen" and value is not None and not (isinstance(value, str) and len(value) <= 32):
+        raise ValueError(key)
     return value
 
 
