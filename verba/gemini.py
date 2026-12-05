@@ -129,7 +129,7 @@ FIX_NAMES_SCHEMA = {
 SUMMARIZE_PROMPT = f"""以下は会話の録音の文字起こしです（「{SPEAKER_ME}」は録音した本人のマイク、「{SPEAKER_OTHER}」はパソコンから流れた声で、通話相手・会議の参加者・講義や動画の話者など）。
 自動の文字起こしなので誤変換を含みます。文脈から補正して読み取り、次の構成の Markdown で、会話が英語でも日本語でまとめてください。英語の固有名詞は原語の綴りのまま書きます。
 まず会話の種類（会議・面接・商談・講義・インタビュー・雑談など）を読み取り、各節の書き方をそれに合わせてください。
-前置きや結びの挨拶、タイトルの見出しは書かず、「## 概要」から始めてください。
+前置きや結びの挨拶、タイトルの見出しは書かず、最初の節（概要）の見出しから始めてください。
 
 ## 概要
 誰との（何についての）会話か、目的、全体の流れを 2〜4 文で。
@@ -153,9 +153,11 @@ SUMMARIZE_PROMPT = f"""以下は会話の録音の文字起こしです（「{SP
 # as the summary, so it costs no extra request.
 SUMMARIZE_TITLE = """
 
-この録音には題名がありません。出力の最初の行に「題名: 」に続けて、何の会話かが一目で分かる 20 字以内の題名（例：A社 一次面接）を書き、その次の行から「## 概要」を始めてください。題名に「録音」「会話」「記録」の語は入れません。"""
+この録音には題名がありません。出力の最初の行に「題名: 」に続けて、何の会話かが一目で分かる 20 字以内の題名（例：A社 一次面接）を書き、その次の行から要約を始めてください。題名に「録音」「会話」「記録」の語は入れません。"""
 _TITLE_LINE = re.compile(r"\A\s*(?:#+\s*)?題名\s*[:：]\s*(.+?)\s*(?:\n|\Z)")
 TITLE_MAX = 40  # Where a suggested title is cut: looser than the 20 characters asked for, as the model may run over.
+# A heading written with its marks twice ("### ### Topic"), as the model sometimes does when it translates them.
+_DOUBLED_HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+#{1,6}[ \t]+")
 
 TRANSLATE_PROMPT = f"""以下は会話の録音を自動で書き起こした発話です。番号の付いた発話を、一つずつ{{language}}に翻訳してください。
 
@@ -419,7 +421,8 @@ class Gemini:
             prompt += SUMMARIZE_TITLE
         if memo.strip():
             prompt += ("\n\n【録音した人のメモ】\n会話の前提（参加者・用語・案内のメールなど）を知る参考にする。"
-                       "会話の中身は文字起こしだけから書く。要約の書き方への注文があれば、上の構成より優先して従う。\n"
+                       "会話の中身は文字起こしだけから書く。要約の書き方への注文があれば、上の構成より優先して従う。"
+                       "書く言語の注文があれば、構成の見出しも訳して、すべてその言語で書く（「題名: 」の語だけはそのまま）。\n"
                        + memo.strip())
         body = {
             "contents": [{"role": "user", "parts": [
@@ -434,7 +437,7 @@ class Gemini:
             text = text[head.end():]
             if not title.strip():
                 suggested = head.group(1).strip("「」『』\"*# ")[:TITLE_MAX]
-        return text, model, suggested
+        return _DOUBLED_HEADING.sub(r"\1 ", text), model, suggested
 
     def translate(self, lines: list[str], language: str, title: str = "", memo: str = "") -> tuple[list[str], list[str]]:
         """Return the lines ("speaker: text") translated into language, one for one, and the ids of the models used.
