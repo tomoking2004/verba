@@ -237,8 +237,9 @@ class Usage:
     counted here, and a limit becomes known from the response that says it was reached. That
     response also says how long to wait: the model is "blocked" until then, and nothing is sent to it.
     Requests made elsewhere with the same key cannot be counted.
-    The real-time model (realtime.py) is not asked by requests but streamed to: what is counted for it
-    is the seconds of audio sent (streamed). Its limit is not known; it is blocked once Google says so.
+    The real-time models (realtime.py: transcription and translation) are not asked by requests but streamed
+    to: what is counted for each is the seconds of audio sent (streamed). Their limits are not known; each
+    is blocked once Google says so.
     """
 
     def __init__(self, path: Path) -> None:

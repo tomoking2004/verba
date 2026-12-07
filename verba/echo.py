@@ -61,6 +61,15 @@ def strip_echo(mine: str, heard: str, threshold: float) -> str:
     return mine
 
 
+def echoed(mine: str, heard: str, threshold: float) -> bool:
+    """Whether at least threshold of mine overlaps heard: for text that cannot be cut, which goes as a whole."""
+    total = len(comparable(mine)[0])
+    if not total or not heard:
+        return False
+    left = len(comparable(strip_echo(mine, heard, threshold))[0])
+    return total - left >= threshold * total
+
+
 def comparable(text: str) -> tuple[str, list[int]]:
     """Return the characters to compare, and the original position of each.
 

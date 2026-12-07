@@ -30,15 +30,19 @@ redo_from is the place of the version shown when a re-transcription started, unt
 calling it off meanwhile shows that version again.
 translation is the transcript translated into one language (language, a key of config.LANGUAGES),
 utterance for utterance, each with the start and speaker of the one it translates, and models, the
-id of the model of each request it took. It is not part of a version: a re-transcription leaves it
-as it is, as it does the summary. A translation or a summary that failed keeps the one made before,
-if any, and error tells why.
+id of the model of each request it took. live tells whether it was instead translated while recording
+(realtime.Translator, models holding the id of config.LIVE_TRANSLATE_MODEL): its utterances are its
+own, each with a start, an end and the speaker of its track. Making the translation again replaces
+it with one that is not live. It is not part of a version: a re-transcription leaves it as it is, as
+it does the summary. A translation or a summary that failed keeps the one made before, if any, and
+error tells why.
 
 schema is the number of the shape of session.json. A session in an older shape is brought up to
 date when it is read (UPGRADES), and saved in the current shape once a copy of the old file is kept
-(session.schema<n>.json); the rest of the code reads only the current shape. A session in a newer shape, written by a later Verba, is
-neither opened nor written. Files from before the number was written (v0.1.0 and v0.2.0) have
-none: those without versions are schema 1 (v0.1.0), the others schema 2.
+(session.schema<n>.json); the rest of the code reads only the current shape. A session in a newer
+shape, written by a later Verba, is neither opened nor written. Files from before the number was
+written (v0.1.0 and v0.2.0) have none: those without versions are schema 1 (v0.1.0), the others
+schema 2.
 """
 
 from __future__ import annotations
@@ -108,8 +112,15 @@ def _from_3(session: dict) -> dict:
     return session
 
 
-SCHEMA = 4
-UPGRADES = {1: _from_1, 2: _from_2, 3: _from_3}  # Each takes a session in shape n to shape n + 1.
+def _from_4(session: dict) -> dict:
+    """v0.6.0 → v0.7.0: translations made while recording."""
+    if session["translation"] is not None:
+        session["translation"]["live"] = False
+    return session
+
+
+SCHEMA = 5
+UPGRADES = {1: _from_1, 2: _from_2, 3: _from_3, 4: _from_4}  # Each takes a session in shape n to shape n + 1.
 
 
 def _schema_of(session: dict) -> int:

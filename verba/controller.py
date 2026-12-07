@@ -10,9 +10,9 @@ import soundfile as sf
 
 from . import realtime
 from .audio import CannotWrite, Capture, list_devices, split
-from .config import (BATCH_SECONDS, LANGUAGES, REALTIME_MODEL, SAMPLE_RATE, SPEAKER_ME, SPEAKER_OTHER, USAGE_PATH,
-                     Settings, load_api_key, save_api_key)
-from .echo import remove_echo
+from .config import (BATCH_SECONDS, LANGUAGES, LIVE_TRANSLATE_MODEL, REALTIME_MODEL, SAMPLE_RATE, SPEAKER_ME,
+                     SPEAKER_OTHER, USAGE_PATH, Settings, load_api_key, save_api_key)
+from .echo import echoed, remove_echo
 from .errors import UserError
 from .gemini import Gemini, GeminiError, Usage
 from .store import (NotFound, Store, clock, new_id, new_segment, show_version, start_redo, timestamp,
@@ -23,8 +23,12 @@ log = logging.getLogger(__name__)
 
 TRACKS = {"me": SPEAKER_ME, "other": SPEAKER_OTHER}  # The speaker of each track of a recording
 NO_INTERIM = dict.fromkeys(TRACKS, "")
+# What a track's translation stream has not yet said in full: the translation, its source, and the start and end
+# (recording seconds) it would have if it ended now.
+NO_TRANSLATION_INTERIM = dict.fromkeys(TRACKS, ("", "", 0.0, 0.0))
 # Seconds cancel() waits at most for the last words of the real-time transcription (realtime.END_TIMEOUT, and room)
 FINISH_WAIT = 30.0
+HEARD_KEEP = 200  # How many of the other side's utterances translated while recording are kept, to tell echo in mine
 
 
 class Controller:
@@ -58,6 +62,23 @@ class Controller:
         self._closing: dict[str, list[threading.Thread]] = {}
         self._finishing: dict[str, threading.Event] = {}
         self._finish_called_off: set[str] = set()  # Those whose transcription was called off meanwhile
+        # The real-time translation of the recording, alike and under the same lock: a stream per track, the
+        # target language, whether the recording removes echo, what each track has not yet said in full,
+        # and the last time it was given up.
+        # _heard keeps, per session, the source of the other side's translated utterances as (start, end,
+        # source), to tell echo in mine: while the session is recorded, and until its streams have closed.
+        # _translation_closing counts, per session, the streams let go of that are delivering their last
+        # words; _held keeps, per round of streams being closed, my utterances that wait for the other
+        # side's last ones (_close_translation()).
+        self._translators: dict[str, realtime.Translator] = {}
+        self._translation_round = 0
+        self._translation_language: str | None = None
+        self._translation_echo = False
+        self._translation_interim = dict(NO_TRANSLATION_INTERIM)
+        self._translation_notice: dict | None = None
+        self._heard: dict[str, list[tuple[float, float, str]]] = {}
+        self._translation_closing: dict[str, int] = {}
+        self._held: dict[int, list[tuple]] = {}
         self._recover()
 
     # ---- Settings ----
@@ -89,6 +110,8 @@ class Controller:
             sid = session["id"]
             if self.settings.get("realtime") and not self._realtime_blocked():
                 self._realtime_start(sid)  # Before the capture, so that the stream hears it from the first word
+            if self.settings.get("live_translate") and not self._translation_blocked():
+                self._translation_start(sid, self.settings.get("live_language"))
             try:
                 capture = Capture(self.store.audio_path(sid), self.settings.get("mic"), self.settings.get("speaker"),
                                   self.settings.get("segment_seconds") if live else None,
@@ -98,6 +121,7 @@ class Controller:
             except Exception as exc:
                 log.exception("cannot start capture")
                 self._detach_realtime()  # Nothing was streamed: a stream connects with the first audio.
+                self._detach_translation()
                 self.store.delete(sid)
                 why = "保存先に書き込めません" if isinstance(exc, CannotWrite) else "「自分の声」か「相手の声」のデバイスを開けません"
                 raise UserError(f"録音を開始できませんでした。{why}") from exc
@@ -110,7 +134,7 @@ class Controller:
         with self._lock:
             if self._capture:
                 self._capture.pause()
-                for track in self._realtime_tracks().values():
+                for track in [*self._realtime_tracks().values(), *self._translation_tracks().values()]:
                     track.end()  # Its last words come in; on resuming, a new stream starts.
 
     def resume(self) -> None:
@@ -125,7 +149,7 @@ class Controller:
             if self._capture:
                 was = dict(self._capture.muted)
                 self._capture.set_muted(me, other)
-                for key, track in self._realtime_tracks().items():
+                for key, track in [*self._realtime_tracks().items(), *self._translation_tracks().items()]:
                     if self._capture.muted[key] and not was[key]:
                         track.end()  # As on pausing: on unmuting, a new stream starts.
 
@@ -141,6 +165,32 @@ class Controller:
                 self._close_later(self._recording_sid, self._detach_realtime())
             self.settings.update({"realtime": on})
 
+    def set_live_translate(self, on: bool | None = None, language: str | None = None) -> None:
+        """Turn the real-time translation on or off, for the recording if there is one and for the next ones.
+
+        language is the target, a key of LANGUAGES (None keeps the last one). Changing it while the
+        recording is translated starts new streams with the new target. on None changes only the target:
+        the translation stays on or off, and so does the setting (kept while out of quota, for instance).
+        """
+        on = None if on is None else bool(on)
+        if language is not None and (not isinstance(language, str) or language not in LANGUAGES):
+            raise UserError("リアルタイムの翻訳を切り替えられませんでした。訳す先の言語が分かりません")
+        with self._lock:
+            language = language or self.settings.get("live_language")
+            running = self._translation_tracks()
+            if self._capture is not None:
+                sid = self._recording_sid
+                want = bool(running) if on is None else on
+                if want and (not running or language != self._translation_language):
+                    if self._translation_blocked():
+                        raise UserError("リアルタイムの翻訳を始められませんでした。Gemini の無料枠の上限に達しています")
+                    self._close_translation(sid, *self._detach_translation())
+                    self._translation_start(sid, language)
+                elif not want and running:
+                    self._close_translation(sid, *self._detach_translation())
+            changes = {"live_language": language} if on is None else {"live_translate": on, "live_language": language}
+            self.settings.update(changes)
+
     def stop(self) -> None:
         """Stop recording, if there is one. The session is ended even if the recording cannot be closed."""
         with self._lock:
@@ -149,6 +199,8 @@ class Controller:
             capture, sid = self._capture, self._recording_sid
             self._capture, self._recording_sid = None, None
             tracks = self._detach_realtime()
+            # The last words of its translation are added to the session as they come in.
+            self._close_translation(sid, *self._detach_translation())
             # Its last words still come in once the recording has ended (stopping does not wait for them).
             finishing = bool(tracks or self._closing.get(sid))
             if finishing:
@@ -309,7 +361,8 @@ class Controller:
         """Make the first version of an ended recording out of its words transcribed in real time.
 
         This is for a recording not transcribed while it went on; nothing happens if it has no such
-        words. If redo, a re-transcription is started as well. The new version is to be cut and queued next (_prepare()). Calling it off shows the first again.
+        words. If redo, a re-transcription is started as well: the new version is to be cut and
+        queued next (_prepare()), and calling it off shows the first again.
         """
         try:  # They were made while recording, which may be long ago when startup settles the session.
             made = datetime.fromtimestamp(self.store.audio_path(sid).stat().st_mtime).isoformat(timespec="seconds")
@@ -331,10 +384,10 @@ class Controller:
 
     def _on_audio(self, at: float, heard: dict) -> None:
         """Hand the audio just recorded to the streams (on the aligner's thread: it returns at once)."""
-        tracks = self._realtime_tracks()
-        for key, samples in heard.items():
-            if key in tracks:
-                tracks[key].send(samples, at)
+        for tracks in (self._realtime_tracks(), self._translation_tracks()):
+            for key, samples in heard.items():
+                if key in tracks:
+                    tracks[key].send(samples, at)
 
     def _on_interim(self, n: int, key: str, text: str) -> None:
         with self._realtime_lock:
@@ -391,16 +444,198 @@ class Controller:
             return {"on": bool(self._realtime), "status": {key: t.status for key, t in self._realtime.items()},
                     "interim": dict(self._interim), "notice": self._realtime_notice}
 
+    # ---- Real-time translation ----
+    def _translation_tracks(self) -> dict[str, realtime.Translator]:
+        """Return the translation streams of the recording, by track (none while it is off)."""
+        with self._realtime_lock:
+            return dict(self._translators)
+
+    def _translation_blocked(self) -> bool:
+        """Whether Google has said the live translation model is out of quota (until the daily counts reset)."""
+        return LIVE_TRANSLATE_MODEL["id"] in self.usage.blocked()
+
+    def _translation_start(self, sid: str, language: str) -> None:
+        """Start a translation stream into language for each track. Each connects with the first audio it is given."""
+        echo = self.store.get(sid)["echo_removal"]
+        with self._realtime_lock:
+            self._translation_round += 1
+            n = self._translation_round
+            self._translators = {key: realtime.Translator(
+                load_api_key, language,
+                on_interim=lambda text, source="", start=0.0, end=0.0, key=key: self._on_translation_interim(
+                    n, key, text, source, start, end),
+                on_utterance=lambda start, end, source, text, key=key: self._on_translation_utterance(
+                    sid, n, language, key, start, end, source, text),
+                on_failed=lambda message: self._on_translation_failed(sid, n, message),
+                on_quota=lambda: self.usage.stream_exhausted(LIVE_TRANSLATE_MODEL["id"]),
+            ) for key in TRACKS}
+            self._translation_language = language
+            self._translation_echo = echo
+            self._translation_interim = dict(NO_TRANSLATION_INTERIM)
+        log.info("real-time translation into %s started: %s", language, sid)
+
+    def _detach_translation(self) -> tuple[int, dict[str, realtime.Translator]]:
+        """Take the translation streams away from the recording, and return their round and them by track.
+
+        They are to be closed: _close_translation().
+        """
+        with self._realtime_lock:
+            tracks, self._translators = self._translators, {}
+            self._translation_interim = dict(NO_TRANSLATION_INTERIM)
+            return self._translation_round, tracks
+
+    def _close_translation(self, sid: str, n: int, tracks: dict[str, realtime.Translator]) -> None:
+        """Close the translation streams (round n) of session sid in the background, once their last utterances are in.
+
+        Nothing waits for them: their utterances are added to the session whenever they come, and the
+        session tells it is settling meanwhile (session()). Both streams end at once; my utterances are
+        held until the other side's stream has delivered its last ones, against which echo in mine is told.
+        """
+        if not tracks:
+            with self._realtime_lock:  # Switched off before the recording ended: no stream is left to forget it.
+                if sid != self._recording_sid and sid not in self._translation_closing:
+                    self._heard.pop(sid, None)
+            return
+        with self._realtime_lock:
+            self._held[n] = []
+            self._translation_closing[sid] = self._translation_closing.get(sid, 0) + 1
+
+        def run() -> None:
+            try:
+                for track in tracks.values():
+                    track.end()
+                tracks["other"].close()
+            except Exception:  # noqa: BLE001
+                log.exception("cannot close the real-time translation")
+            finally:
+                with self._realtime_lock:
+                    held = self._held.pop(n, [])
+                for args in held:
+                    self._on_translation_utterance(*args)
+            try:
+                tracks["me"].close()
+                self.usage.stream(LIVE_TRANSLATE_MODEL["id"], sum(track.seconds_sent for track in tracks.values()))
+            except Exception:  # noqa: BLE001
+                log.exception("cannot close the real-time translation")
+            finally:
+                with self._realtime_lock:
+                    self._translation_closing[sid] -= 1
+                    if not self._translation_closing[sid]:
+                        del self._translation_closing[sid]
+                        if sid != self._recording_sid:  # Nothing is left to tell echo in.
+                            self._heard.pop(sid, None)
+
+        threading.Thread(target=run, name="translation-close", daemon=True).start()
+
+    def _on_translation_interim(self, n: int, key: str, text: str, source: str, start: float, end: float) -> None:
+        with self._realtime_lock:
+            if n == self._translation_round and self._translators:  # Not from a stream let go of
+                self._translation_interim[key] = (text, source, start, end)
+
+    def _heard_around(self, sid: str, start: float, end: float, attached: bool) -> str:
+        """The source of what the other side said around start to end (recording seconds), to tell echo in mine.
+
+        attached: from the streams the recording has now, so that what the other side is saying right
+        now (not yet put together, or not yet translated) counts too. Call with _realtime_lock held.
+        """
+        window = self.settings.get("echo_window")
+        around = "".join(said for a, b, said in self._heard.get(sid, []) if b >= start - window and a <= end + window)
+        if attached:
+            around += self._translation_interim["other"][1]
+        return around
+
+    def _on_translation_utterance(self, sid: str, n: int, language: str, key: str, start: float, end: float,
+                                  source: str, text: str) -> None:
+        """Add an utterance a translation stream has put together to the session's translation.
+
+        The translation is one made while recording (live) in the stream's language: the first such
+        utterance replaces a translation in another language or made from the transcript, while that
+        recording goes on and the stream is the latest. Later ones are added to it; an utterance from a
+        stream let go of that fits neither is dropped. Mine is dropped too if its source echoes what the
+        other side said around it (if the session removes echo): a translation cannot be cut. While the
+        streams of round n close, mine waits for the other side's last words (_close_translation()).
+        """
+        text = text.strip()
+        if not text:
+            return
+        u = {"start": round(start, 2), "end": round(max(start, end), 2), "speaker": TRACKS[key], "text": text}
+        threshold = self.settings.get("echo_threshold")
+        with self._realtime_lock:
+            if key == "me" and n in self._held:
+                self._held[n].append((sid, n, language, key, start, end, source, text))
+                return
+            latest = n == self._translation_round
+            if key == "other":
+                heard = self._heard.setdefault(sid, [])
+                heard.append((u["start"], u["end"], source))
+                del heard[:-HEARD_KEEP]
+                around = ""
+            else:
+                around = self._heard_around(sid, u["start"], u["end"], latest and bool(self._translators))
+        replace = latest and sid == self._recording_sid
+
+        def apply(s: dict) -> None:
+            if key == "me" and s["echo_removal"] and echoed(source, around, threshold):
+                log.info("echo dropped from the translation at %.1fs: %r", u["start"], source)
+                return
+            t = s["translation"]
+            if t is not None and t["live"] and t["language"] == language:
+                t["utterances"].append(u)
+                t["utterances"].sort(key=lambda x: x["start"])
+            elif t is None or replace:
+                s["translation"] = {"language": language, "utterances": [u], "models": [LIVE_TRANSLATE_MODEL["id"]],
+                                    "created_at": timestamp(), "error": None, "live": True}
+
+        try:
+            self.store.mutate(sid, apply)
+        except (NotFound, OSError):
+            pass
+
+    def _on_translation_failed(self, sid: str, n: int, message: str) -> None:
+        """A translation stream gave up: real-time translation stops for this recording, and the screen tells why."""
+        with self._realtime_lock:
+            if n != self._translation_round or not self._translators:  # Told already, or let go of
+                return
+            tracks, self._translators = self._translators, {}
+            self._translation_interim = dict(NO_TRANSLATION_INTERIM)
+            self._translation_notice = {"seq": n, "text": message}
+        log.warning("real-time translation of %s stopped: %s", sid, message)
+        self._close_translation(sid, n, tracks)  # On a thread of its own: this one is a stream's.
+
+    def _translation_state(self, sid: str) -> dict:
+        """What the screen shows of the real-time translation of the recording sid, as _realtime_state() does.
+
+        language is the target of the streams, or the one they would start with while off. interim leaves
+        out mine while it echoes what the other side said around it (if the recording removes echo), as
+        it would be dropped once said in full (_on_translation_utterance()). That is judged at every call,
+        so that it goes as soon as the other side's words that it echoes come in.
+        """
+        language, threshold = self.settings.get("live_language"), self.settings.get("echo_threshold")
+        with self._realtime_lock:
+            on = bool(self._translators)
+            interim = {key: words[0] for key, words in self._translation_interim.items()}
+            text, source, start, end = self._translation_interim["me"]
+            if text and self._translation_echo and echoed(source, self._heard_around(sid, start, end, True), threshold):
+                interim["me"] = ""
+            return {"on": on, "language": self._translation_language if on else language,
+                    "status": {key: t.status for key, t in self._translators.items()},
+                    "interim": interim, "notice": self._translation_notice}
+
     # ---- State ----
     def state(self) -> dict:
-        """Return what the UI polls: the live recording, whether a key is set, and the model in use."""
+        """Return what the UI polls: the live recording, whether a key is set, and the model in use.
+
+        levels, in the recording, tells which devices have failed (errors) and which have handed over no
+        audio yet, a few seconds after the start (waiting: Capture._watch()).
+        """
         with self._lock:
             capture, sid = self._capture, self._recording_sid
         rec = None
         if capture is not None:
             rec = {"session": sid, "seconds": capture.seconds, "paused": capture.paused,
                    "levels": capture.levels(), "devices": capture.device_names,
-                   "muted": dict(capture.muted), "live": capture.live, "realtime": self._realtime_state()}
+                   "muted": dict(capture.muted), "live": capture.live, "realtime": self._realtime_state(),
+                   "translation": self._translation_state(sid)}
         return {"recording": rec, "has_key": self.gemini.available, "model": self.gemini.status()}
 
     def session(self, sid: str) -> dict:
@@ -409,12 +644,16 @@ class Controller:
         The other versions of the transcript stay behind (each is as large as the transcript):
         versions tells how many there are with the shown one, version which of them is shown,
         can_move whether another can be shown now, and redoing whether the shown one is a
-        re-transcription yet to complete.
+        re-transcription yet to complete. settling tells that real-time streams let go of (at the stop, or
+        turned off) are still writing their last words into it.
         """
         s = self.store.get(sid)
         s["versions"] = len(s["versions"]) + 1
         s["redoing"] = s.pop("redo_from") is not None
+        with self._realtime_lock:
+            translating = sid in self._translation_closing
         with self._lock:
+            s["settling"] = translating or sid in self._finishing or sid in self._closing
             if self._settles(sid, s):  # Its words transcribed in real time are about to become a version, and be redone.
                 s["redoing"] = True
             s["pending"] = self.transcriber.pending(sid)
@@ -661,7 +900,7 @@ class Controller:
                 "language": language,
                 "utterances": [{"start": u["start"], "speaker": u["speaker"], "text": text}
                                for u, text in zip(source, texts)],
-                "models": models, "created_at": timestamp(), "error": None,
+                "models": models, "created_at": timestamp(), "error": None, "live": False,
             }
         except GeminiError as exc:
             error = str(exc)
@@ -669,7 +908,8 @@ class Controller:
             log.exception("translation failed")
             error = "翻訳に失敗しました。もう一度試してください"
         if error:  # The translation made before, if any, stays; only the reason is added to it.
-            old = session["translation"] or {"language": language, "utterances": [], "models": [], "created_at": None}
+            old = session["translation"] or {"language": language, "utterances": [], "models": [], "created_at": None,
+                                             "live": False}
             translation = {**old, "error": error}
         try:
             self.store.mutate(sid, lambda s: s.update(translation=translation))

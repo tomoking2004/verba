@@ -34,6 +34,9 @@ QUIET = 0.006  # An RMS level below this is not speech.
 # recording, 10 minutes of one track are 2.6 to 3.1 MB as Vorbis and 8.5 to 11 MB as FLAC, so two
 # FLAC tracks would not fit in the 20 MB a request may carry.
 LOSSLESS_SECONDS = 210
+# Seconds after the start by which some audio is expected from each input. Opening a device can take a
+# minute or two when the Windows audio service hangs; until then its track gets nothing.
+STALL_SECONDS = 6.0
 
 SegmentCallback = Callable[[float, float, np.ndarray, np.ndarray], None]
 # Called with the recorded time (seconds) at which the audio starts, and the audio of each track that is not muted.
@@ -192,6 +195,8 @@ class _Input:
         self.device = device
         self.level = 0.0
         self.error: str | None = None
+        self.delivered = False  # A block has been read (taken in or not)
+        self.waiting = False  # Still waiting for the device, long after the start (Capture._watch())
         self._chunks: list[np.ndarray] = []
         self._lock = threading.Lock()
         self._running = False
@@ -203,9 +208,12 @@ class _Input:
         self._thread.start()
 
     def stop(self) -> None:
+        """Ask the thread to end; join() waits for it."""
         self._running = False
+
+    def join(self, timeout: float) -> None:
         if self._thread.is_alive():
-            self._thread.join(timeout=3)
+            self._thread.join(timeout=timeout)
 
     def set_accepting(self, accepting: bool) -> None:
         with self._lock:
@@ -220,10 +228,15 @@ class _Input:
 
     def _run(self) -> None:
         channels = max(1, min(2, int(getattr(self.device, "channels", 1) or 1)))
+        began = time.monotonic()
         try:
             with self.device.recorder(samplerate=SAMPLE_RATE, channels=channels, blocksize=BLOCK) as rec:
+                took = time.monotonic() - began
+                if took >= 1.0:
+                    log.info("opening input %s took %.1f s", self.name, took)
                 while self._running:
                     block = rec.record(numframes=BLOCK)
+                    self.delivered = True
                     mono = block.mean(axis=1).astype("float32") if block.ndim == 2 else block.astype("float32")
                     self.level = float(np.sqrt((mono ** 2).mean())) if len(mono) else 0.0
                     with self._lock:
@@ -246,8 +259,9 @@ class Capture:
     With segment_seconds None, nothing is cut and no audio is held in memory (an hour of two
     tracks would be about 460 MB): the recording is cut from its file once it has ended.
     A muted track is recorded as silence.
-    on_audio, if given, is handed the audio as it is written (real-time transcription), on the
-    aligner's thread: it must return at once. A muted track is left out, and nothing is handed while paused.
+    on_audio, if given, is handed the audio as it is written (real-time transcription and
+    translation), on the aligner's thread: it must return at once. A muted track is left out, and
+    nothing is handed while paused.
     """
 
     def __init__(self, path: Path, mic_id: str | None, speaker_id: str | None,
@@ -260,6 +274,7 @@ class Capture:
         self.muted = {"me": False, "other": False}
         self.frames = 0  # Frames written so far = recorded time (does not advance while paused)
         self.paused = False
+        self._started_at = 0.0
         self._mic = _Input("mic", _find_mic(mic_id))
         self._system = _Input("system", _find_loopback(speaker_id))
         self._pending = (np.zeros(0, "float32"), np.zeros(0, "float32"))
@@ -282,13 +297,16 @@ class Capture:
         return self.frames / SAMPLE_RATE
 
     def levels(self) -> dict:
-        """Return the current input levels, and which inputs have stopped (the reason is in app.log).
+        """Return the current input levels, which inputs have stopped (the reason is in app.log), and which
+        are still waiting for their devices to open (_watch()).
 
         The level of a muted track is still what comes in, so that the screen can tell whether the other
         side's audio arrives at all (the screen shows a muted meter as empty).
         """
+        inputs = (("mic", self._mic), ("speaker", self._system))
         return {"me": self._mic.level, "other": self._system.level,
-                "errors": {k: True for k, v in (("mic", self._mic.error), ("speaker", self._system.error)) if v}}
+                "errors": {k: True for k, source in inputs if source.error},
+                "waiting": {k: True for k, source in inputs if source.waiting}}
 
     def start(self) -> None:
         """Open the file and start reading both inputs."""
@@ -297,14 +315,14 @@ class Capture:
         except (OSError, RuntimeError) as exc:  # A full disk or a folder that cannot be written to
             raise CannotWrite(str(self.path)) from exc
         self._running = True
+        self._started_at = time.monotonic()
         try:
             self._mic.start()
             self._system.start()
             self._aligner.start()
         except Exception:  # Leave nothing running and the file closed: the caller deletes the session.
             self._running = False
-            self._mic.stop()
-            self._system.stop()
+            self._stop_inputs()
             self._file.close()
             raise
 
@@ -340,8 +358,7 @@ class Capture:
         Return None if nothing was cut while recording (the caller cuts the file).
         """
         self._running = False
-        self._mic.stop()
-        self._system.stop()
+        self._stop_inputs()
         self._aligner.join(timeout=5)
         try:
             self._step(final=True)
@@ -354,6 +371,15 @@ class Capture:
         mic, system = self._window.take()
         return self._window_start / SAMPLE_RATE, self.seconds, mic, system
 
+    def _stop_inputs(self) -> None:
+        """End both inputs, waiting at most 3 s for the two together (an input may hang in opening its device)."""
+        inputs = (self._mic, self._system)
+        for source in inputs:
+            source.stop()
+        deadline = time.monotonic() + 3
+        for source in inputs:
+            source.join(max(0.0, deadline - time.monotonic()))
+
     def _align_loop(self) -> None:
         while self._running:
             time.sleep(0.25)
@@ -361,6 +387,26 @@ class Capture:
                 self._step()
             except Exception:  # noqa: BLE001
                 log.exception("aligner step failed")
+            self._watch()
+
+    def _watch(self) -> None:
+        """Mark each input that has handed over no audio STALL_SECONDS after the start, and has not failed, as waiting.
+
+        It goes on waiting for its device: its track is recorded as silence meanwhile, and its audio
+        comes in whenever the device opens, which ends the wait. A failed input is told of by errors instead.
+        """
+        elapsed = time.monotonic() - self._started_at
+        for source in (self._mic, self._system):
+            waiting = elapsed >= STALL_SECONDS and not source.delivered and source.error is None
+            if waiting == source.waiting:
+                continue
+            source.waiting = waiting
+            if waiting:
+                log.warning("input %s has handed over no audio %.0f s after the start; still waiting",
+                            source.name, STALL_SECONDS)
+            else:
+                log.info("input %s %s %.0f s after the start", source.name,
+                         "failed" if source.error else "handed over audio", elapsed)
 
     def _step(self, final: bool = False) -> None:
         with self._step_lock:

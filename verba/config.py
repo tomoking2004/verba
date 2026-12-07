@@ -47,8 +47,8 @@ BATCH_SECONDS = 600
 SPEAKER_ME = "自分"
 SPEAKER_OTHER = "相手"
 
-# The languages a transcript can be translated into, each code with its name (the screen gets them
-# through /api/config).
+# The languages a transcript, or a recording as it is made (realtime.Translator), can be translated into,
+# each code with its name (the screen gets them through /api/config).
 LANGUAGES = {"ja": "日本語", "en": "英語"}
 
 # Models for transcription, translations and summaries. The first is the default. A request goes to the chosen
@@ -65,8 +65,10 @@ MODELS = [
 ]
 MODEL_IDS = [m["id"] for m in MODELS]
 # The model that transcribes while recording, as the words are spoken (realtime.py). Not one to choose:
-# it is the only one served for streaming audio in, and it does nothing else.
+# it is the only one that transcribes audio streamed in, and it does nothing else.
 REALTIME_MODEL = {"id": "gemini-3.5-transcribe-live", "name": "Gemini 3.5 Transcribe Live"}
+# The model that translates while recording, from the same audio (realtime.Translator). Not one to choose either.
+LIVE_TRANSLATE_MODEL = {"id": "gemini-4-live-translate", "name": "Gemini 4 Live Translate"}
 
 # Colour themes: a ground and a metal, chosen together, for the screen and the icon alike. Their
 # colours are in ui/style.css (themes.py reads them from there). The first is the default.
@@ -92,6 +94,10 @@ DEFAULT_SETTINGS = {
     # Whether a recording is also transcribed as the words are spoken (realtime.py). It can be turned on
     # and off while recording, and the last state is where the next recording starts.
     "realtime": False,
+    # Whether a recording is also translated as the words are spoken (realtime.Translator), and into which
+    # of LANGUAGES. Like realtime, both can be changed while recording and carry over to the next recording.
+    "live_translate": False,
+    "live_language": "ja",
     "mic": None,  # None = the Windows default device
     "speaker": None,
     "echo_removal": False,  # The other side is heard through speakers: remove its echo in the mic (echo.py)
@@ -105,9 +111,10 @@ DEFAULT_SETTINGS = {
 
 def _checked(key: str, value):
     """Return the setting value in a usable form, or raise ValueError or TypeError if it cannot be used."""
-    if (key == "model" and value not in MODEL_IDS) or (key == "theme" and value not in THEME_IDS):
+    if ((key == "model" and value not in MODEL_IDS) or (key == "theme" and value not in THEME_IDS)
+            or (key == "live_language" and value not in LANGUAGES)):
         raise ValueError(key)
-    if key in ("echo_removal", "live", "realtime", "send_notice_seen"):
+    if key in ("echo_removal", "live", "realtime", "live_translate", "send_notice_seen"):
         return bool(value)
     if key == "segment_seconds":
         return max(20, min(180, int(value)))

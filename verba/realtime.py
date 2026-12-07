@@ -1,4 +1,4 @@
-"""Real-time ("quick") transcription of one audio track over the Gemini Live API.
+"""Real-time ("quick") transcription and translation of one audio track over the Gemini Live API.
 
 The protocol, as seen on the real service (free tier, December 2026):
 
@@ -29,6 +29,8 @@ track's lock but one at a time: a callback must not wait for a lock that a calle
 close() may hold.
 
 What running out of the free quota looks like is not known; see _is_quota.
+
+Translator translates a track the same way, through the Live translation model (see its docstring).
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import re
 import ssl
 import struct
 import threading
@@ -46,11 +49,12 @@ from typing import Callable
 import numpy as np
 import websocket
 
-from .config import REALTIME_MODEL, SAMPLE_RATE
+from .config import LIVE_TRANSLATE_MODEL, REALTIME_MODEL, SAMPLE_RATE
 
 log = logging.getLogger(__name__)
 
 MODEL = REALTIME_MODEL["id"]
+TRANSLATE_MODEL = LIVE_TRANSLATE_MODEL["id"]
 # Holds the API key: never log it.
 URL = (
     "wss://generativelanguage.googleapis.com/ws/"
@@ -80,6 +84,16 @@ END_TIMEOUT = 12.0  # Seconds after audioStreamEnd at which a connection is clos
 
 FAILED_MESSAGE = "リアルタイムの文字起こしを止めました。Gemini に接続できません"
 QUOTA_MESSAGE = "リアルタイムの文字起こしを止めました。Gemini の無料枠の上限に達しました"
+TRANSLATE_FAILED_MESSAGE = "リアルタイムの翻訳を止めました。Gemini に接続できません"
+TRANSLATE_QUOTA_MESSAGE = "リアルタイムの翻訳を止めました。Gemini の無料枠の上限に達しました"
+
+# Translation (Translator). The times were measured on the real service (December 2026).
+GAP = 1.0  # Seconds without a chunk after which a sentence ends an utterance, and a goAway switch may happen
+SILENCE = 2.0  # Seconds without a chunk after which an utterance ends, sentence or not
+LONGEST = 10.0  # Seconds of audio beyond which an utterance ends at the next sentence end, gap or not
+LEAD = 1.2  # Seconds from the start of speech to the audio position at which its first chunk comes
+LAG = 0.5  # Seconds from the end of speech back from the audio position at which its last chunk comes
+SENTENCE_ENDS = ("。", ".", "?", "？", "!", "！")
 
 _DONE, _FAILED, _QUOTA, _CANCELLED = "done", "failed", "quota", "cancelled"
 
@@ -96,7 +110,7 @@ def _is_quota(text: str) -> bool:
     """Whether a close reason or an error tells of an exhausted quota.
 
     A guess: running out of the quota has not been seen. A handshake answered with HTTP 429 is
-    taken as quota as well (see Connection._run).
+    taken as quota as well (see _Connection._run).
     """
     text = text.lower()
     return any(word in text for word in ("quota", "resource_exhausted"))
@@ -152,7 +166,11 @@ class _Connection:
         self.key = ""
         self.stop = threading.Event()  # Set to drop the connection without a word
         self.done = threading.Event()
-        self.thread = threading.Thread(target=self._run, name="realtime", daemon=True)
+        self.thread = threading.Thread(target=self._run, name="realtime-" + track.name, daemon=True)
+
+    def quiet(self) -> bool:
+        """Whether the server is between utterances, so that the audio can move to another connection."""
+        return self.heard_activity and not self.speaking
 
     def unsent(self) -> list[tuple[float, bytes]]:
         """The audio that did not reach the server, oldest first."""
@@ -191,12 +209,18 @@ class _Connection:
                 cause = cause.replace(self.key, "***")
             if self.stop.is_set():
                 outcome = _CANCELLED
-            self.track._finished(self, outcome, cause)
-            self.done.set()
+            try:  # Whatever fails here, the track hears of the end and close() stops waiting.
+                self._wrap_up()
+            except Exception:
+                log.exception("cannot wrap up a real-time connection")
+            try:
+                self.track._finished(self, outcome, cause)
+            finally:
+                self.done.set()
 
     def _setup(self, ws) -> None:
         ws.settimeout(SETUP_TIMEOUT)
-        ws.send(json.dumps(SETUP))
+        ws.send(json.dumps(self.track._setup_message()))
         deadline = time.monotonic() + SETUP_TIMEOUT
         while time.monotonic() < deadline:
             message = self._receive(ws)
@@ -208,6 +232,7 @@ class _Connection:
         """Send audio and read replies until the connection ends. Return the outcome and its cause."""
         while not self.stop.is_set():
             self._flush(ws)
+            self._tick()
             if self.end_sent is not None and self._settled():
                 try:
                     ws.close(timeout=1)
@@ -275,10 +300,20 @@ class _Connection:
             return True
         return not self.unsaid and waited >= END_GRACE
 
+    def _tick(self) -> None:
+        """Called whenever the thread looks at its queue of audio (at least every POLL seconds)."""
+
+    def _wrap_up(self) -> None:
+        """Called once the connection has ended, before the track hears of it."""
+
     def _handle(self, message: dict) -> None:
         if "goAway" in message:
             left = _seconds((message["goAway"] or {}).get("timeLeft"))
             self.track._go_away(self, left if left is not None else 0.0)
+        self._content(message)
+
+    def _content(self, message: dict) -> None:
+        """Take in what a message says of the audio."""
         activity = message.get("voiceActivity")
         if isinstance(activity, dict):
             offset = _seconds(activity.get("audioOffset"))
@@ -329,6 +364,11 @@ class _Connection:
 class Track:
     """Transcribes one track as it is recorded, through one Gemini Live connection after another."""
 
+    name = "transcription"
+    connection = _Connection
+    failed_message = FAILED_MESSAGE
+    quota_message = QUOTA_MESSAGE
+
     def __init__(
         self,
         api_key: Callable[[], str],
@@ -361,6 +401,10 @@ class Track:
         self._sent = 0  # Samples delivered on every connection
         self._recent: deque[tuple[float, bytes]] = deque()  # The last RECENT seconds of audio given to send()
 
+    def _setup_message(self) -> dict:
+        """The first message of each connection."""
+        return SETUP
+
     @property
     def status(self) -> str:
         """"idle", "connecting", "open", "retrying" or "failed"."""
@@ -390,8 +434,11 @@ class Track:
                 return
             if self._current is None:
                 self._current = self._connect(0.0)
-            elif self._successor is not None and time.monotonic() >= self._switch_at:
-                self._switch("half of the time left has passed")
+            elif self._successor is not None:
+                if time.monotonic() >= self._switch_at:
+                    self._switch("half of the time left has passed")
+                elif self._successor.ready and self._current.quiet():
+                    self._switch("a pause")
             conn = self._current
             conn.queue.append((at, pcm))
             conn.queued += len(pcm)
@@ -433,7 +480,7 @@ class Track:
                 conn.stop.set()
 
     def _connect(self, delay: float) -> _Connection:
-        conn = _Connection(self, delay)
+        conn = self.connection(self, delay)
         self._conns.add(conn)
         conn.thread.start()
         return conn
@@ -475,7 +522,7 @@ class Track:
             conn.ready = True
             self._failures = 0
             old = self._current
-            if conn is self._successor and old.heard_activity and not old.speaking:
+            if conn is self._successor and old.quiet():
                 self._switch("the old connection is between utterances")
 
     def _pause(self, conn: _Connection) -> None:
@@ -530,7 +577,7 @@ class Track:
 
     def _give_up(self, quota: bool) -> list[tuple]:
         """Stop for good (lock held). Return the callbacks to make."""
-        log.warning("real-time transcription stopped%s", " (quota)" if quota else "")
+        log.warning("real-time %s stopped%s", self.name, " (quota)" if quota else "")
         self._failed = True
         for conn in self._conns:
             conn.stop.set()
@@ -538,7 +585,7 @@ class Track:
         calls: list[tuple] = [(self._on_interim, "")]
         if quota and self._on_quota is not None:
             calls.append((self._on_quota,))
-        calls.append((self._on_failed, QUOTA_MESSAGE if quota else FAILED_MESSAGE))
+        calls.append((self._on_failed, self.quota_message if quota else self.failed_message))
         return calls
 
     def _emit(self, fn: Callable | None, *args) -> None:
@@ -549,3 +596,192 @@ class Track:
                 fn(*args)
             except Exception:
                 log.exception("a real-time callback failed")
+
+
+# Scripts written without spaces between words: CJK punctuation, kana, ideographs, and full- and half-width forms.
+# Hangul is not among them, as Korean puts spaces between words.
+_UNSPACED = "\u2e80-\u2fdf\u3000-\u303f\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef"
+_UNSPACED_GAP = re.compile(f"(?<=[{_UNSPACED}]) (?=[{_UNSPACED}])")
+
+
+def _joined(pieces: list[str]) -> str:
+    """Join chunks of text.
+
+    Japanese source text comes word by word, a space between the words ("\u305d\u308c \u3067 \u306f"): a space
+    between two such characters goes. One between them and Latin letters or digits stays ("I met \u7530\u4e2d today").
+    """
+    return _UNSPACED_GAP.sub("", " ".join("".join(pieces).split()))
+
+
+def _span(first: float, last: float) -> tuple[float, float]:
+    """The start and end (recording seconds) of an utterance whose first and last chunks came at these audio positions.
+
+    The chunks come a moment after the speech they cover (LEAD, LAG).
+    """
+    start = round(max(0.0, first - LEAD), 2)
+    return start, round(max(start, last - LAG), 2)
+
+
+class _TranslatingConnection(_Connection):
+    """A connection to the translation model, which puts the chunks it hears together into utterances.
+
+    waiting and utterance are guarded by the track's lock, as the track reads them to show what is
+    not yet said in full (Translator._show()). heard_at is a plain value the track reads through quiet().
+    """
+
+    def __init__(self, track: Translator, delay: float) -> None:
+        super().__init__(track, delay)
+        self.heard_at: float | None = None  # When the last chunk came, or the setupComplete (monotonic)
+        # Source chunks whose translation has not come: (audio position, text)
+        self.waiting: list[tuple[float, str]] = []
+        # The utterance being put together: start and end (audio positions of its first and last chunks),
+        # and the chunks of its source and its translation.
+        self.utterance: dict | None = None
+
+    def quiet(self) -> bool:
+        return self.heard_at is not None and time.monotonic() - self.heard_at >= GAP
+
+    def _setup(self, ws) -> None:
+        super()._setup(ws)
+        self.heard_at = time.monotonic()
+
+    def _content(self, message: dict) -> None:
+        content = message.get("serverContent") or {}
+        source = ((content.get("inputTranscription") or {}).get("text") or "")
+        text = ((content.get("outputTranscription") or {}).get("text") or "")
+        if not source.strip() and not text.strip():
+            return
+        at = self._position()
+        full = False
+        with self.track._lock:
+            self.heard_at = time.monotonic()
+            if source.strip():
+                # A source chunk without a translation (a language not to translate) is let go of after a while.
+                self.waiting = [w for w in self.waiting if w[0] >= at - SILENCE] + [(at, source)]
+            if text.strip():
+                u = self.utterance
+                if u is None:
+                    start = self.waiting[0][0] if self.waiting else at
+                    u = self.utterance = {"start": start, "end": at, "source": [], "text": []}
+                u["source"] += [piece for _, piece in self.waiting]
+                u["text"].append(text)
+                u["end"] = at
+                self.waiting = []
+                full = u["end"] - u["start"] > LONGEST and _joined(u["text"]).endswith(SENTENCE_ENDS)
+        if full:
+            self._close_utterance()
+        else:  # A source chunk alone is shown too: what is being said tells echo in the other track.
+            self.track._show()
+
+    def _position(self) -> float:
+        """The recording time of the end of the audio sent so far."""
+        return (self.origin or 0.0) + self.sent / SAMPLE_RATE
+
+    def _tick(self) -> None:
+        with self.track._lock:
+            old = len(self.waiting)
+            self.waiting = [w for w in self.waiting if w[0] >= self._position() - SILENCE]
+            let_go = len(self.waiting) < old
+            u = self.utterance
+            due = False
+            if u is not None:
+                silent_for = time.monotonic() - self.heard_at
+                due = silent_for >= SILENCE or (silent_for >= GAP and _joined(u["text"]).endswith(SENTENCE_ENDS))
+        if due:
+            self._close_utterance()
+        elif let_go:
+            self.track._show()
+
+    def _wrap_up(self) -> None:
+        self._close_utterance()
+
+    def _close_utterance(self) -> None:
+        """Hand the utterance put together so far to the track, with its start and end in recording seconds."""
+        with self.track._lock:
+            u, self.utterance = self.utterance, None
+        if u is None:
+            return
+        start, end = _span(u["start"], u["end"])
+        self.track._emit(self.track._on_final, start, end, _joined(u["source"]), _joined(u["text"]))
+        self.track._show()
+
+    def _settled(self) -> bool:
+        """Whether, after audioStreamEnd, nothing more is to be heard: no chunk for SILENCE seconds."""
+        now = time.monotonic()
+        if now - self.end_sent >= END_TIMEOUT:
+            log.info("chunks still coming %.0f s after the end of the audio; closing", now - self.end_sent)
+            return True
+        return self.utterance is None and now - max(self.heard_at or 0.0, self.end_sent) >= SILENCE
+
+
+class Translator(Track):
+    """Translates one track as it is recorded, through one Gemini Live translation connection after another.
+
+    What the translation model does differently, as seen on the real service (December 2026):
+
+    - The setup names the target language (translationConfig). The source language is not named:
+      speech already in the target language is left out (echoTargetLanguage false).
+    - The text of the source comes in serverContent.inputTranscription and that of its translation in
+      serverContent.outputTranscription, in chunks of about a second (deltas, the source a moment
+      before its translation). There is no voiceActivity and no sign of where an utterance ends: the
+      chunks are put together into utterances here (GAP, SILENCE, LONGEST), timed by the audio sent
+      when they came (LEAD, LAG).
+    - A connection lasted over 20 minutes without a goAway. In case one comes, the switch to the next
+      connection waits for GAP seconds without a chunk (or half of the time left). The audio since
+      is not sent again: there is no pause in the audio to start from.
+    - A resumption handle would bring back the old target language, so every connection is a new one.
+
+    on_interim gets the translation and the source of the utterances not yet ended, and the start and
+    end (recording seconds) they would have if they ended now ("" alone clears them); on_utterance
+    each utterance as (start, end, source, translation).
+    """
+
+    name = "translation"
+    connection = _TranslatingConnection
+    failed_message = TRANSLATE_FAILED_MESSAGE
+    quota_message = TRANSLATE_QUOTA_MESSAGE
+
+    def __init__(
+        self,
+        api_key: Callable[[], str],
+        language: str,
+        on_interim: Callable[..., None],
+        on_utterance: Callable[[float, float, str, str], None],
+        on_failed: Callable[[str], None],
+        on_quota: Callable[[], None] | None = None,
+    ) -> None:
+        """Take the key, the target language (a key of config.LANGUAGES) and the callbacks (see above)."""
+        super().__init__(api_key, on_interim, on_utterance, on_failed, on_quota)
+        self.language = language
+
+    def _setup_message(self) -> dict:
+        return {
+            "setup": {
+                "model": "models/" + TRANSLATE_MODEL,
+                "generationConfig": {
+                    "responseModalities": ["TEXT"],
+                    "translationConfig": {"targetLanguageCode": self.language, "echoTargetLanguage": False},
+                },
+                "outputAudioTranscription": {},
+            }
+        }
+
+    def _show(self) -> None:
+        """Tell what is not yet said in full, on every connection (the old one may still be ending).
+
+        The source takes in the chunks whose translation has not come yet, after the utterances' own.
+        """
+        with self._lock:
+            conns = sorted(self._conns, key=lambda c: c.origin or 0.0)
+            open_ = [c.utterance for c in conns if c.utterance]
+            waiting = [w for c in conns for w in c.waiting]
+            positions = [x for u in open_ for x in (u["start"], u["end"])] + [at for at, _ in waiting]
+            if not positions:
+                words: tuple = ("", "", 0.0, 0.0)
+            else:
+                source = [_joined(u["source"]) for u in open_]
+                if waiting:
+                    source.append(_joined([piece for _, piece in waiting]))
+                words =(" ".join(_joined(u["text"]) for u in open_), " ".join(source),
+                         *_span(min(positions), max(positions)))
+        self._emit(self._on_interim, *words)

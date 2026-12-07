@@ -20,7 +20,7 @@
       <p class="field-error" id="firstKeyError" role="alert" hidden></p>
     </div>
     <div class="actions">
-      <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com でキーを発行</a>
+      <a class="button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="icon" data-icon="external"></svg>aistudio.google.com でキーを発行</a>
       <button class="primary large" id="firstKeySave">登録して始める</button>
     </div>
   </form>
@@ -34,8 +34,12 @@
     </div>
     <div class="side-search">
       <input id="search" type="search" placeholder="記録を検索" aria-label="記録を検索" title="タイトルと文字起こしを探す（Ctrl+F）">
+      <!-- The browser's own clear button is hidden (style.css): this one is drawn from the icon set. -->
+      <button type="button" class="clear" id="searchClear" aria-label="検索を消す" title="検索を消す（Esc）" hidden><svg class="icon" data-icon="cross"></svg></button>
     </div>
     <nav class="list" id="list"></nav>
+    <!-- The menu of a session in the list: the row whose "…" (or right click) opened it holds it while it is open (app.js). -->
+    <div class="menu float" id="itemMenu" role="menu" hidden></div>
     <div class="side-foot">
       <button class="ghost" id="settingsOpen"><svg class="icon" data-icon="gear"></svg>設定</button>
       <a class="button ghost" href="https://github.com/tomoking2004/verba#使い方" target="_blank" rel="noopener"><svg class="icon" data-icon="book"></svg>使い方</a>
@@ -52,10 +56,10 @@
           <h1>新しい録音</h1>
           <div class="model-pick">
             <button type="button" class="help" aria-label="モデルの説明" aria-describedby="newModelTip"><svg class="icon" data-icon="help"></svg></button>
-            <span class="tip" role="tooltip" id="newModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
+            <span class="tip" role="tooltip" id="newModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や今日の利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
             <div class="model-ctl">
               <button type="button" id="newModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="newModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
-              <div class="menu" id="newModelMenu" role="menu" aria-label="モデル" hidden></div>
+              <div class="menu float" id="newModelMenu" role="menu" aria-label="モデル" hidden></div>
             </div>
           </div>
         </div>
@@ -67,56 +71,64 @@
           <div class="field-head">
             <label for="newMemo">メモ</label>
             <button type="button" class="help" aria-label="メモの説明" aria-describedby="newMemoTip"><svg class="icon" data-icon="help"></svg></button>
-            <span class="tip" role="tooltip" id="newMemoTip">Gemini に渡す前提です。人名や用語の表記、要約への注文を書きます。案内のメールをそのまま貼っても<span class="nowrap">かまいません。</span></span>
+            <span class="tip" role="tooltip" id="newMemoTip">文字起こし・翻訳・要約の前提として、Gemini に<span class="nowrap">渡します。</span>人名や用語の表記、要約への注文を書きます。案内のメールをそのまま貼っても<span class="nowrap">かまいません。</span></span>
           </div>
           <textarea class="memo" id="newMemo" placeholder="例：面接官は人事の田中さんと開発部の佐藤さん。&#10;要約では、質問を漏れなく並べてほしい。"></textarea>
         </div>
-        <div>
-          <label for="micSelect">自分の声</label>
-          <div class="source">
-            <select id="micSelect"></select>
-            <button type="button" class="mute" id="newMuteMe" data-track="me"></button>
+        <!-- What is chosen for the recording, one setting a row: its name and "？" on the left, its control on the right (only the control is pressed, not the row). The start comes last, after all is chosen. -->
+        <div class="options">
+          <!-- A device, and the toggle that mutes its track. -->
+          <div class="option">
+            <label class="label" for="micSelect">自分の声</label>
+            <div class="source">
+              <select id="micSelect"></select>
+              <button type="button" class="mute" id="newMuteMe" data-track="me"><svg class="icon" data-icon="mic"></svg></button>
+            </div>
           </div>
-        </div>
-        <div>
-          <div class="field-head">
-            <label for="speakerSelect">相手の声</label>
+          <div class="option">
+            <label class="label" for="speakerSelect">相手の声</label>
             <button type="button" class="help" aria-label="相手の声の説明" aria-describedby="speakerTip"><svg class="icon" data-icon="help"></svg></button>
-            <span class="tip" role="tooltip" id="speakerTip">通話や動画の音を聞いている出力先（イヤホンなど）を選びます。そこから流れる音を相手の声として録ります。</span>
-          </div>
-          <div class="source">
-            <select id="speakerSelect"></select>
-            <button type="button" class="mute" id="newMuteOther" data-track="other"></button>
-          </div>
-          <div class="field-head check-row">
-            <label class="check"><input type="checkbox" id="echoCheck">スピーカーで聞く</label>
-            <button type="button" class="help" aria-label="スピーカーで聞くの説明" aria-describedby="echoTip"><svg class="icon" data-icon="help"></svg></button>
-            <span class="tip" role="tooltip" id="echoTip">イヤホンを使わず、相手の声をスピーカーから出して聞くときに<span class="nowrap">印を付けます。</span>マイクにも入った相手の声を、<span class="nowrap">自分の発話から除きます。</span></span>
-          </div>
-        </div>
-        <!-- How the recording is transcribed is chosen beside the start. -->
-        <div class="actions">
-          <div class="transcribe-pick">
-            <div class="live-pick">
-              <div class="field-head">
-                <span class="label" id="liveLabel">文字起こし</span>
-                <button type="button" class="help" aria-label="文字起こしの説明" aria-describedby="liveTip"><svg class="icon" data-icon="help"></svg></button>
-                <span class="tip up" role="tooltip" id="liveTip">「録音中に出す」は、録音しながら区間ごとに送り、文字が順に出ます。「録音後にまとめて」は、停止後に全体を約 <span class="nowrap">10 分</span>ずつ送ります。送る回数は<span class="nowrap">ずっと少なくなります。</span></span>
-              </div>
-              <div class="choice" role="radiogroup" aria-labelledby="liveLabel">
-                <label><input type="radio" name="live" id="liveOn">録音中に出す</label>
-                <label><input type="radio" name="live" id="liveOff">録音後にまとめて</label>
-              </div>
-            </div>
-            <!-- Real-time transcription goes with either choice: it adds quick words to the transcript made as chosen. -->
-            <div class="field-head realtime-pick">
-              <span class="why"><label class="check"><input type="checkbox" id="newRealtime">リアルタイム</label><span class="tip up" role="tooltip" hidden></span></span>
-              <button type="button" class="help" aria-label="リアルタイムの説明" aria-describedby="realtimeTip"><svg class="icon" data-icon="help"></svg></button>
-              <span class="tip up" role="tooltip" id="realtimeTip">話した言葉を、すぐに文字にします。速いぶん、誤りは<span class="nowrap">多めです。</span>「録音中に出す」では、区間の文字起こしが届くと、その文字に<span class="nowrap">替わります。</span>「録音後にまとめて」では、停止後の文字起こしとは別の版として<span class="nowrap">残ります。</span></span>
+            <span class="tip up" role="tooltip" id="speakerTip">通話や動画の音を聞いている出力先（イヤホンなど）を選びます。そこから流れる音を相手の声として録ります。</span>
+            <div class="source">
+              <select id="speakerSelect"></select>
+              <button type="button" class="mute" id="newMuteOther" data-track="other"><svg class="icon" data-icon="speaker"></svg></button>
             </div>
           </div>
-          <button class="primary large" id="recordingStart">録音を開始</button>
+          <div class="option">
+            <span class="label" id="echoLabel">相手の声をマイクから除く</span>
+            <button type="button" class="help" aria-label="相手の声をマイクから除くの説明" aria-describedby="echoTip"><svg class="icon" data-icon="help"></svg></button>
+            <span class="tip up" role="tooltip" id="echoTip">イヤホンを使わず、相手の声をスピーカーから出して聞くときに<span class="nowrap">入れます。</span>マイクにも入った相手の声を、<span class="nowrap">自分の発話から除きます。</span></span>
+            <button type="button" class="switch" id="echoCheck" role="switch" aria-checked="false" aria-labelledby="echoLabel"><span class="knob"></span></button>
+          </div>
+          <div class="option">
+            <span class="label" id="liveLabel">文字起こしの出し方</span>
+            <button type="button" class="help" aria-label="文字起こしの出し方の説明" aria-describedby="liveTip"><svg class="icon" data-icon="help"></svg></button>
+            <span class="tip up" role="tooltip" id="liveTip">「録音中に出す」は、録音しながら区間ごとに送り、文字が順に出ます。「録音後にまとめて」は、停止後に全体を約 <span class="nowrap">10 分</span>ずつ送ります。送る回数は<span class="nowrap">ずっと少なくなります。</span></span>
+            <div class="choice" role="radiogroup" aria-labelledby="liveLabel">
+              <label><input type="radio" name="live" id="liveOn"><svg class="icon" data-icon="check"></svg>録音中に出す</label>
+              <label><input type="radio" name="live" id="liveOff"><svg class="icon" data-icon="check"></svg>録音後にまとめて</label>
+            </div>
+          </div>
+          <!-- What is made in real time, under one heading. Real-time transcription goes with either choice above: it adds quick words to the transcript made as chosen. A switch that cannot be turned on tells why on its left (.reason). -->
+          <div class="option-head">リアルタイム</div>
+          <div class="option">
+            <span class="label">文字起こし</span>
+            <button type="button" class="help" aria-label="リアルタイムの文字起こしの説明" aria-describedby="realtimeTip"><svg class="icon" data-icon="help"></svg></button>
+            <span class="tip up" role="tooltip" id="realtimeTip">話した言葉を、すぐに文字にします。速いぶん、誤りは<span class="nowrap">多めです。</span>「録音中に出す」では、区間の文字起こしが届くと、その文字に<span class="nowrap">替わります。</span>「録音後にまとめて」では、停止後の文字起こしとは別の版として<span class="nowrap">残ります。</span></span>
+            <span class="reason" id="newRealtimeWhy" hidden></span>
+            <button type="button" class="switch" id="newRealtime" role="switch" aria-checked="false" aria-label="リアルタイムの文字起こし" aria-describedby="newRealtimeWhy"><span class="knob"></span></button>
+          </div>
+          <div class="option">
+            <span class="label">翻訳</span>
+            <button type="button" class="help" aria-label="リアルタイムの翻訳の説明" aria-describedby="liveTranslateTip"><svg class="icon" data-icon="help"></svg></button>
+            <span class="tip up" role="tooltip" id="liveTranslateTip">話した言葉を、すぐに訳して「翻訳」に出します。訳す先の言語で話された言葉は、<span class="nowrap">訳しません。</span>録音中に訳す先を替えると、それまでの訳は<span class="nowrap">消えます。</span>停止後も訳は残り、「作り直す」で文字起こしから<span class="nowrap">訳し直せます。</span></span>
+            <button type="button" class="lang" id="newLiveLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="newLiveLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+            <div class="menu fit float" id="newLiveLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
+            <span class="reason" id="newLiveTranslateWhy" hidden></span>
+            <button type="button" class="switch" id="newLiveTranslate" role="switch" aria-checked="false" aria-label="リアルタイムの翻訳" aria-describedby="newLiveTranslateWhy"><span class="knob"></span></button>
+          </div>
         </div>
+        <button class="primary large start" id="recordingStart">録音を開始</button>
       </div>
     </section>
 
@@ -132,19 +144,39 @@
       </div>
 
       <div class="recording-bar" id="recordingBar" hidden>
-        <!-- What the recording is doing: recording or paused, and, under it, whether the words also appear as they are spoken (a toggle). -->
-        <div class="recording-status">
-          <span class="recording-state" id="recordingState"><i class="dot"></i><span id="recordingLabel">録音中</span></span>
-          <span class="why"><button type="button" class="realtime" id="realtime" aria-pressed="false"></button><span class="tip" role="tooltip" hidden></span></span>
+        <!-- Above: what the recording is doing and for how long, and the pause and the stop. -->
+        <div class="recording-head">
+          <div class="recording-status">
+            <span class="recording-state" id="recordingState"><i class="dot"></i><span id="recordingLabel">録音中</span></span>
+            <span class="clock" id="recordingClock">00:00</span>
+          </div>
+          <div class="actions">
+            <button id="recordingPause"><svg class="icon" data-icon="pause"></svg><span>一時停止</span></button>
+            <button class="stop" id="recordingStop"><svg class="icon" data-icon="stop"></svg>停止</button>
+          </div>
         </div>
-        <span class="clock" id="recordingClock">00:00</span>
-        <div class="meters">
-          <button type="button" class="mute me" id="muteMe" data-track="me"></button><span class="meter me"><i id="levelMe"></i></span>
-          <button type="button" class="mute other" id="muteOther" data-track="other"></button><span class="meter other"><i id="levelOther"></i></span>
-        </div>
-        <div class="actions">
-          <button id="recordingPause"><svg class="icon" data-icon="pause"></svg><span>一時停止</span></button>
-          <button class="stop" id="recordingStop"><svg class="icon" data-icon="stop"></svg>停止</button>
+        <!-- Below: two columns, each a heading over two rows. The tracks recorded (a name in the colour of its side, its level, the toggle that mutes it), and what is made of them as they are spoken (a name, a switch; the translation's row also holds the language it translates into). A switch that cannot be turned on tells why on its left (.reason). -->
+        <div class="recording-tools">
+          <div class="tool-group" role="group" aria-labelledby="tracksHead">
+            <div class="tool-head" id="tracksHead">録る音</div>
+            <div class="tool"><span class="name me">自分</span><span class="meter me"><i id="levelMe"></i></span><button type="button" class="mute" id="muteMe" data-track="me"><svg class="icon" data-icon="mic"></svg></button></div>
+            <div class="tool"><span class="name other">相手</span><span class="meter other"><i id="levelOther"></i></span><button type="button" class="mute" id="muteOther" data-track="other"><svg class="icon" data-icon="speaker"></svg></button></div>
+          </div>
+          <div class="tool-group" role="group" aria-labelledby="streamsHead">
+            <div class="tool-head" id="streamsHead">リアルタイム</div>
+            <div class="tool">
+              <span class="name">文字起こし</span>
+              <span class="reason" id="realtimeWhy" hidden></span>
+              <button type="button" class="switch" id="realtime" role="switch" aria-checked="false" aria-label="リアルタイムの文字起こし" aria-describedby="realtimeWhy"><span class="knob"></span></button>
+            </div>
+            <div class="tool">
+              <span class="name">翻訳</span>
+              <button type="button" class="lang" id="liveLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="liveLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu fit float" id="liveLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
+              <span class="reason" id="liveTranslateWhy" hidden></span>
+              <button type="button" class="switch" id="liveTranslate" role="switch" aria-checked="false" aria-label="リアルタイムの翻訳" aria-describedby="liveTranslateWhy"><span class="knob"></span></button>
+            </div>
+          </div>
         </div>
       </div>
       <div class="note" id="recordingWarning" hidden></div>
@@ -178,13 +210,17 @@
           <button class="tab" data-tab="translation" role="tab" aria-selected="false">翻訳</button>
           <button class="tab" data-tab="summary" role="tab" aria-selected="false">要約</button>
         </div>
-        <div class="model-pick">
-          <button type="button" class="help" aria-label="モデルの説明" aria-describedby="sessionModelTip"><svg class="icon" data-icon="help"></svg></button>
-          <span class="tip" role="tooltip" id="sessionModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
-          <div class="model-ctl">
-            <button type="button" id="sessionModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="sessionModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
-            <div class="menu" id="sessionModelMenu" role="menu" aria-label="モデル" hidden></div>
+        <!-- The zoom, at the very end, gives the text the whole window: it folds away what is above the tabs and the sidebar. -->
+        <div class="tab-tools">
+          <div class="model-pick">
+            <button type="button" class="help" aria-label="モデルの説明" aria-describedby="sessionModelTip"><svg class="icon" data-icon="help"></svg></button>
+            <span class="tip" role="tooltip" id="sessionModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や今日の利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
+            <div class="model-ctl">
+              <button type="button" id="sessionModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="sessionModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu float" id="sessionModelMenu" role="menu" aria-label="モデル" hidden></div>
+            </div>
           </div>
+          <button type="button" class="zoom" id="zoom" aria-pressed="false" aria-label="拡大" title="拡大"><svg class="icon" data-icon="expand"></svg></button>
         </div>
       </div>
 
@@ -216,11 +252,11 @@
           <div class="actions" id="translationActions">
             <span class="why"><button id="translationMake"></button><span class="tip" role="tooltip" hidden></span></span>
             <!-- The language the next translation is made into. It is chosen before the translation is made, so it sits beside that button. -->
-            <div class="why">
+            <div class="menu-host">
               <button id="translationLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="translationLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
               <div class="menu fit" id="translationLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
             </div>
-            <div class="why">
+            <div class="menu-host">
               <button id="translationCopy" aria-haspopup="menu" aria-expanded="false" aria-controls="translationCopyMenu"><svg class="icon" data-icon="copy"></svg>テキストでコピー<svg class="icon" data-icon="chevron"></svg></button>
               <div class="menu" id="translationCopyMenu" role="menu" hidden>
                 <button role="menuitem" data-form="labelled">時刻と話者を付けて</button>
@@ -233,6 +269,9 @@
           <div class="actions" id="translationBusy" hidden><span class="spinner"></span><span>翻訳を作成中</span></div>
           <p class="error" id="translationError" hidden></p>
           <div id="translationRows"></div>
+          <!-- While translated in real time: the words being translated, then what is going on (app.js). -->
+          <div id="translationInterim"></div>
+          <p class="progress" id="translationProgress" hidden><span class="spinner idle"></span><span></span></p>
         </div>
       </div>
       <div class="pane" id="summaryPane" hidden>
@@ -247,47 +286,52 @@
 </div>
 
 <div class="modal" id="settingsModal" hidden>
-  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settingsHead">
+  <div class="dialog settings" role="dialog" aria-modal="true" aria-labelledby="settingsHead">
     <h2 id="settingsHead">設定</h2>
-    <div>
-      <div class="field-head">
-        <label for="apiKey">Gemini の API キー</label>
-        <button type="button" class="help" aria-label="API キーの説明" aria-describedby="apiKeyTip"><svg class="icon" data-icon="help"></svg></button>
-        <span class="tip" role="tooltip" id="apiKeyTip">Google AI Studio で発行したキーです。このアプリのデータフォルダにだけ保存され、記録には含まれません。入れ直すと<span class="nowrap">置き換わります。</span></span>
+    <!-- Two columns: what is set, and what is told (one column where the window is narrow). -->
+    <div class="col">
+      <div>
+        <div class="field-head">
+          <label for="apiKey">Gemini の API キー</label>
+          <button type="button" class="help" aria-label="API キーの説明" aria-describedby="apiKeyTip"><svg class="icon" data-icon="help"></svg></button>
+          <span class="tip" role="tooltip" id="apiKeyTip">Google AI Studio で発行したキーです。このアプリのデータフォルダにだけ保存され、記録には含まれません。入れ直すと<span class="nowrap">置き換わります。</span></span>
+        </div>
+        <div class="key-row">
+          <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="設定済み">
+          <span class="why end"><button id="apiKeySave" disabled>更新</button><span class="tip" role="tooltip" hidden></span></span>
+        </div>
       </div>
-      <div class="key-row">
-        <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="設定済み">
-        <span class="why end"><button id="apiKeySave" disabled>更新</button><span class="tip" role="tooltip" hidden></span></span>
+      <div>
+        <div class="field-head">
+          <label for="segmentSeconds">録音中に出すときの区間の長さ</label>
+          <button type="button" class="help" aria-label="区間の長さの説明" aria-describedby="segmentSecondsTip"><svg class="icon" data-icon="help"></svg></button>
+          <span class="tip" role="tooltip" id="segmentSecondsTip">文字起こしを「録音中に出す」ときに、録音をこの長さごとに区切って送ります。長いほど送る回数が減りますが、文字が画面に出るまでの遅れも<span class="nowrap">長くなります。</span></span>
+        </div>
+        <!-- The range is the one verba/config.py keeps segment_seconds within. -->
+        <div class="unit"><input id="segmentSeconds" type="number" min="20" max="180" step="10"><span>秒</span></div>
+      </div>
+      <div>
+        <div class="field-head"><span class="label" id="themeLabel">配色</span><span class="theme-name" id="themeName"></span></div>
+        <div class="themes" id="themes" role="group" aria-labelledby="themeLabel"></div>
       </div>
     </div>
-    <div>
-      <div class="field-head">
-        <label for="segmentSeconds">録音中に出すときの区間の長さ</label>
-        <button type="button" class="help" aria-label="区間の長さの説明" aria-describedby="segmentSecondsTip"><svg class="icon" data-icon="help"></svg></button>
-        <span class="tip" role="tooltip" id="segmentSecondsTip">文字起こしを「録音中に出す」ときに、録音をこの長さごとに区切って送ります。長いほど送る回数が減りますが、文字が画面に出るまでの遅れも<span class="nowrap">長くなります。</span></span>
+    <div class="col">
+      <div>
+        <div class="field-head usage-head">
+          <span class="label">今日の利用</span>
+          <button type="button" class="help" aria-label="今日の利用の説明" aria-describedby="usageTip"><svg class="icon" data-icon="help"></svg></button>
+          <span class="tip" role="tooltip" id="usageTip">このアプリが今日 Gemini を使った回数です。区間 <span class="nowrap">1 つ</span>、固有名詞の直し、要約が、それぞれ <span class="nowrap">1 回</span>、翻訳は発話 200 ごとに <span class="nowrap">1 回</span>になります（応答が時間内に返らなかった分も数えます）。リアルタイムの文字起こしと翻訳は、送った音声の長さを分で<span class="nowrap">出します。</span>同じキーをほかで使った分は数えないので、この回数より早く今日の利用上限に達することがあります。上限の値は、Google が知らせたときに分かり、回復した後は回数に並べて出します。回数は、日本時間の <span class="nowrap">17 時</span>（米国の夏時間の間は <span class="nowrap">16 時</span>）に <span class="nowrap">0 に戻ります。</span></span>
+          <a class="button external" href="https://ai.dev/rate-limit" target="_blank" rel="noopener"><svg class="icon" data-icon="external"></svg>Google の画面で上限を確かめる</a>
+        </div>
+        <div class="usage" id="usage"></div>
       </div>
-      <!-- The range is the one verba/config.py keeps segment_seconds within. -->
-      <div class="unit"><input id="segmentSeconds" type="number" min="20" max="180" step="10"><span>秒</span></div>
-    </div>
-    <div>
-      <div class="field-head"><span class="label" id="themeLabel">配色</span><span class="theme-name" id="themeName"></span></div>
-      <div class="themes" id="themes" role="group" aria-labelledby="themeLabel"></div>
-    </div>
-    <div>
-      <div class="field-head">
-        <span class="label">今日の利用</span>
-        <button type="button" class="help" aria-label="今日の利用の説明" aria-describedby="usageTip"><svg class="icon" data-icon="help"></svg></button>
-        <span class="tip" role="tooltip" id="usageTip">このアプリが今日 Gemini から応答を受けた回数です。区間 <span class="nowrap">1 つ</span>、翻訳の依頼 <span class="nowrap">1 つ</span>、固有名詞の直し、要約が、それぞれ <span class="nowrap">1 回</span>になります（応答が時間内に返らなかった分も数えます）。リアルタイムの文字起こしは、送った音声の長さを分で<span class="nowrap">出します。</span>同じキーをほかで使った分は数えないので、この回数より早く上限に達することがあります。上限は、Google が知らせたときに分かり、それからは回数に並べて出します。回数は、日本時間の <span class="nowrap">17 時</span>（夏時間の間は <span class="nowrap">16 時</span>）に <span class="nowrap">0 に戻ります。</span></span>
+      <div>
+        <span class="label">保存先</span>
+        <div class="path" id="sessionsDir"></div>
       </div>
-      <div class="usage" id="usage"></div>
-      <a class="external" href="https://ai.dev/rate-limit" target="_blank" rel="noopener">Google の画面で上限を確かめる</a>
-    </div>
-    <div>
-      <span class="label">保存先</span>
-      <div class="path" id="sessionsDir"></div>
     </div>
     <div class="actions">
-      <span class="version"><span id="appVersion"></span><button class="ghost" id="updateOpen" hidden></button></span>
+      <span class="version"><span id="appVersion"></span><button id="updateOpen" hidden></button></span>
       <button id="settingsClose">閉じる</button>
     </div>
   </div>
@@ -308,8 +352,9 @@
 <div class="modal" id="updateModal" hidden>
   <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="updateHead" aria-describedby="updateBody">
     <h2 id="updateHead"></h2>
-    <p><span id="updateBody"></span><br><a class="external" id="updateNotes" target="_blank" rel="noopener">変更点を見る</a></p>
+    <p id="updateBody"></p>
     <div class="actions">
+      <a class="button notes" id="updateNotes" target="_blank" rel="noopener">変更点を見る</a>
       <button id="updateLater"></button>
       <span class="why end"><button class="primary" id="updateOk"></button><span class="tip up" role="tooltip" hidden></span></span>
     </div>
