@@ -576,7 +576,7 @@ class Controller:
 
         def apply(s: dict) -> None:
             if key == "me" and s["echo_removal"] and echoed(source, around, threshold):
-                log.info("echo dropped from the translation at %.1fs: %r", u["start"], source)
+                log.info("echo dropped from the translation at %.1fs: %d characters", u["start"], len(source))
                 return
             t = s["translation"]
             if t is not None and t["live"] and t["language"] == language:

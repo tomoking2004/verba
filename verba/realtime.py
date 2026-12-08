@@ -43,6 +43,7 @@ import ssl
 import struct
 import threading
 import time
+import traceback
 from collections import deque
 from typing import Callable
 
@@ -197,8 +198,11 @@ class _Connection:
             outcome = _QUOTA if _is_quota(e.reason) else _FAILED
             cause = str(e)
         except Exception as e:
-            cause = f"{type(e).__name__}: {e}"
-            outcome = _QUOTA if _is_quota(cause) else _FAILED
+            # The message of an error nobody expected may quote what it choked on (words of the user), so the log
+            # gets its type and where it was raised, not the message.
+            outcome = _QUOTA if _is_quota(f"{type(e).__name__}: {e}") else _FAILED
+            at = traceback.extract_tb(e.__traceback__)[-1]
+            cause = f"{type(e).__name__} at {at.name}:{at.lineno}"
         finally:
             if ws is not None:
                 try:

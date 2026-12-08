@@ -599,14 +599,15 @@ class Gemini:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
-            # Messages for the screen carry no response text or codes. The details go to app.log here.
+            # Messages for the screen carry no response text or codes. app.log gets the code and the status,
+            # not the message: it can quote the request (and so the user's text).
             error = {}
             try:
                 error = json.loads(exc.read().decode("utf-8")).get("error", {})
             except Exception:  # noqa: BLE001
                 pass
             detail = error.get("message", "")
-            log.warning("%s: HTTP %s %s", model, exc.code, detail)
+            log.warning("%s: HTTP %s %s", model, exc.code, error.get("status", ""))
             name = _lead(model)
             if exc.code == 429:
                 limit = _daily_limit(error)
@@ -638,7 +639,7 @@ class Gemini:
         except ValueError:
             data = None
         if not isinstance(data, dict):  # Not an answer of Gemini's (the page of a proxy on the way, for example)
-            log.warning("%s: unreadable response %r", model, raw[:200])
+            log.warning("%s: unreadable response of %d bytes", model, len(raw))
             raise _Transient("Gemini の応答を読み取れませんでした")
         self._usage.count(model)  # A refusal or an empty answer has used a request as well.
         candidates = data.get("candidates") or []
@@ -723,7 +724,7 @@ def _items(text: str, key: str) -> list[dict]:
     data = json.loads(text)
     items = data.get(key, []) if isinstance(data, dict) else None
     if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
-        raise ValueError(f"unexpected shape: {text[:80]!r}")
+        raise ValueError("unexpected shape")  # No part of the answer: it holds the user's words.
     return items
 
 

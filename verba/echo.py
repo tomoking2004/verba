@@ -39,7 +39,7 @@ def remove_echo(utterances: list[dict], since: float, until: float,
                         if o["end"] >= u["start"] - window and o["start"] <= u["end"] + window)
         text = strip_echo(u["text"], heard, threshold)
         if text != u["text"]:
-            log.info("echo removed at %.1fs: %r -> %r", u["start"], u["text"], text)
+            log.info("echo removed at %.1fs: %d -> %d characters", u["start"], len(u["text"]), len(text))
         if text:
             kept.append({**u, "text": text})
     return kept
