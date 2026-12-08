@@ -1,5 +1,8 @@
-"""Render every size straight from ui/icon.svg (the source) and pack them into ui/icon.ico, and into
-ui/icons/<theme>.ico for each of the other colour themes (verba/themes.py dresses the SVG). Called by build.ps1."""
+"""Make the icons from ui/icon.svg (the source): ui/icon.ico, and ui/icons/<theme>.ico for each other theme.
+
+Every size is rendered straight from the SVG, dressed in the theme's colours by verba/themes.py.
+Called by build.ps1.
+"""
 
 import io
 import sys

@@ -7,6 +7,7 @@ import os
 import sys
 import threading
 from pathlib import Path
+from typing import Any
 
 from .files import write_text
 
@@ -164,7 +165,7 @@ class Settings:
             saved = {}
         self._merge(saved)
 
-    def get(self, key: str):
+    def get(self, key: str) -> Any:
         """Return the value of one setting."""
         with self._lock:
             return self._data[key]

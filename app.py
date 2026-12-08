@@ -79,6 +79,26 @@ def window_size() -> tuple[int, int]:
 
 
 CLOSE_WAIT = 3  # Seconds the closing waits for the page to save its edits and ask to quit
+# Seconds the shutdown may take once the window has closed. A device or a request that does not return could
+# otherwise keep the process, and the port, after the window has gone: the next launch would find "already running".
+EXIT_WAIT = 15
+
+
+def exit_if_stuck(done: threading.Event, relaunching: threading.Event) -> None:
+    """End the process if the shutdown has not finished EXIT_WAIT seconds from now (on a thread of its own).
+
+    If an update is to start the new exe (relaunching), it is started first: it waits for the port to be freed.
+    """
+    def watch() -> None:
+        if done.wait(EXIT_WAIT):
+            return
+        log.error("the shutdown has not finished in %d s: exiting", EXIT_WAIT)
+        if relaunching.is_set():
+            relaunch()
+        logging.shutdown()  # Flushes app.log
+        os._exit(0)
+
+    threading.Thread(target=watch, name="exit-watch", daemon=True).start()
 
 
 def colorref(colour: str) -> int:
@@ -190,8 +210,16 @@ def wait_for_port(seconds: float = 10) -> None:
         time.sleep(0.25)
 
 
+_relaunched = threading.Lock()  # Held from the first try to start the updated exe
+
+
 def relaunch() -> None:
-    """Start the exe an update has put in place of this one, on its own."""
+    """Start the exe an update has put in place of this one, on its own.
+
+    Once only: the shutdown and its watch (exit_if_stuck()) may both ask.
+    """
+    if not _relaunched.acquire(blocking=False):
+        return
     # A fresh onefile instance: without this, the child may take this process's extraction folder
     # (sys._MEIPASS) as its own, and that folder is removed when this process exits.
     env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"}
@@ -291,7 +319,7 @@ def main() -> None:
         While recording the page asks first, so the recording is not stopped by accident. Otherwise a page
         that cannot answer (not loaded, or stuck) does not keep the window open.
         """
-        recording = controller.state()["recording"]
+        recording = controller.recording()
         function = "confirmQuit" if recording else "saveAndQuit"
         try:
             asked = window.evaluate_js(f"window.{function} ? (void {function}(), true) : false")
@@ -326,9 +354,12 @@ def main() -> None:
         webview.start(private_mode=False, storage_path=str(WEBVIEW_DIR))
     finally:
         log.info("shutting down")
+        done = threading.Event()
+        exit_if_stuck(done, updated)
         controller.shutdown()
         server.shutdown()
         server.server_close()  # Frees the port for the updated exe.
+        done.set()
         if updated.is_set():
             relaunch()
 

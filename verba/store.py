@@ -4,7 +4,8 @@ One recording is one folder, sessions/<date_time>/:
   session.json            the source of truth (segments, utterances, translation, summary)
   transcript.md           for people to read (rebuilt from session.json on every save)
   audio.ogg               the recording (stereo Opus; left = me, right = the other side)
-  session.schema<n>.json  session.json as an older Verba wrote it (shape n), kept when it is brought up to date
+  session.schema<n>.json  session.json as an older Verba wrote it (shape n), kept when it is brought up to date,
+                          until a version of the transcript is deleted (it holds that version too)
 
 In session.json, a session's status is "recording" or "done". live tells whether it was transcribed
 while it was recorded; if not, it has no segments until the recording ends and its file is cut.
@@ -27,7 +28,8 @@ one shown, which is the one edited; versions holds the others in the order they 
 version is the place of the shown one among all of them: the full order is versions[:version],
 the shown one, versions[version:]. A re-transcription adds its transcript at the end and shows it.
 redo_from is the place of the version shown when a re-transcription started, until it completes:
-calling it off meanwhile shows that version again.
+calling it off meanwhile shows that version again. Deleting the shown version removes it, edits and all,
+and shows the one before it (or after, if it was the first).
 translation is the transcript translated into one language (language, a key of config.LANGUAGES),
 utterance for utterance, each with the start and speaker of the one it translates, and models, the
 id of the model of each request it took. live tells whether it was instead translated while recording
@@ -57,13 +59,14 @@ import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Callable, TypeVar
 
 from .config import LANGUAGES, SESSIONS_DIR
 from .errors import UserError
 from .files import patiently, write_text
 
 log = logging.getLogger(__name__)
+T = TypeVar("T")
 
 AUDIO_NAME = "audio.ogg"
 UNTITLED = "無題の記録"
@@ -218,6 +221,20 @@ class Store:
                 out.append(item)
         return out
 
+    def newer(self) -> int:
+        """Return how many sessions were written by a later Verba (they are left out of the list)."""
+        count = 0
+        with self._lock:
+            for path in self.root.iterdir():
+                if (path / "session.json").exists():
+                    try:
+                        self._load(path.name)
+                    except TooNew:
+                        count += 1
+                    except _UNREADABLE:  # list() tells of these in app.log.
+                        pass
+        return count
+
     # ---- Writing ----
     def create(self, title: str, memo: str, echo_removal: bool, live: bool) -> dict:
         """Create a session that is being recorded.
@@ -245,13 +262,19 @@ class Store:
             self._save(session)
             return copy.deepcopy(session)
 
-    def mutate(self, sid: str, change: Callable[[dict], object]):
-        """Change a session under the lock and save it. Return a copy of what change returned."""
+    def mutate(self, sid: str, change: Callable[[dict], T], strict: bool = False) -> T:
+        """Change a session under the lock and save it. Return a copy of what change returned.
+
+        A save that fails is left to the next change, unless strict: then the change is undone and OSError raised.
+        """
         with self._lock:
             session = self._load(sid)
+            before = copy.deepcopy(session) if strict else None
             result = change(session)
             session["rev"] += 1
-            self._save(session)
+            if not self._save(session) and strict:
+                self._cache[sid] = before
+                raise OSError(f"cannot save session {sid}")
             return copy.deepcopy(result)
 
     def delete(self, sid: str) -> None:
@@ -276,6 +299,16 @@ class Store:
                 folder.rmdir()
             except OSError:
                 log.info("empty folder of %s is in use; it will be removed on next start", sid)
+
+    def drop_backups(self, sid: str) -> None:
+        """Delete the copies of session.json kept from older shapes (session.schema<n>.json).
+
+        They hold every version of the transcript as it was, so they go with a version that is deleted.
+        Raise OSError if one cannot be deleted.
+        """
+        with self._lock:
+            for path in self.folder(sid).glob("session.schema*.json"):
+                patiently(lambda p=path: p.unlink(missing_ok=True), attempts=8)
 
     # ---- Internals ----
     def _load(self, sid: str) -> dict:
@@ -320,28 +353,22 @@ class Store:
             log.info("upgraded session %s from schema %d to %d", session["id"], found, SCHEMA)
         return session
 
-    def newer(self) -> int:
-        """Return how many sessions were written by a later Verba (they are left out of the list)."""
-        count = 0
-        with self._lock:
-            for path in self.root.iterdir():
-                if (path / "session.json").exists():
-                    try:
-                        self._load(path.name)
-                    except TooNew:
-                        count += 1
-                    except _UNREADABLE:  # list() tells of these in app.log.
-                        pass
-        return count
+    def _save(self, session: dict) -> bool:
+        """Write the session out, and return whether session.json was written.
 
-    def _save(self, session: dict) -> None:
-        """Write the session out. A failure is not raised: the next save writes what is in memory."""
+        A failure is not raised: the next save writes what is in memory.
+        """
         folder = self.folder(session["id"])
         try:
             write_text(folder / "session.json", json.dumps(session, ensure_ascii=False, indent=1))
-            write_text(folder / "transcript.md", to_markdown(session))
         except OSError:
             log.exception("cannot save session %s (will retry on next change)", session["id"])
+            return False
+        try:
+            write_text(folder / "transcript.md", to_markdown(session))
+        except OSError:
+            log.exception("cannot write the transcript of session %s (will retry on next change)", session["id"])
+        return True
 
 
 def versions_of(session: dict) -> list[dict]:

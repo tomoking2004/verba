@@ -14,9 +14,14 @@
   --button-hi: #34343c;
   --button-lo: #222228;
   --button-edge: #42424b;
-  /* What floats over the screen to tell something (a toast, a tip): a dark face a step lighter than any it lies on, edged with a dim line */
+  /* On a dialog, whose face is nearly a button's, the secondary buttons are a step lighter. */
+  --button-up: var(--button-hi);
+  --button-up-hi: var(--button-edge);
+  --button-up-lo: var(--button);
+  /* What floats over the screen (a toast, a tip, a menu): a dark face a step lighter than any it lies on, edged with a dim line. A row of a menu, hovered, is a step lighter again. */
   --float: var(--button-hi);
   --float-edge: var(--button-edge);
+  --float-hi: var(--button-edge);
 
   /* Text: three steps of pearl white, and a highlight */
   --ink: #f2eee6;
@@ -82,6 +87,7 @@
   --hair: 1px;
   --stroke: 2px;
   --icon-stroke: 1.5px;
+  /* Corners nest: the corner of what holds a control is the control's, widened by the room between them. (Where corners are squircles, these are larger: see below the themes.) */
   --r-ctl: 10px;
   --r-panel: calc(var(--r-ctl) + var(--s2));
   --r-inner: calc(var(--r-ctl) - var(--s1));
@@ -96,8 +102,8 @@
   --more-inset: var(--s1);
   --ctl-h: 36px;
   --ctl-h-lg: 48px;
-  /* A row of the settings of a new recording: a control's height and a little air (the two-way choice, in its track, is taller) */
-  --option-h: calc(var(--ctl-h) + var(--s1));
+  /* A row of the settings of a new recording: a control's height and a little air above and below, so that a control stands as far from the top of the rows' face as from its right edge */
+  --option-h: calc(var(--ctl-h) + 2 * var(--s1));
   /* The menu of devices and its mute toggle, in such a row: at most this wide, and always short enough to leave the longer name ("相手の声" and its "？") room on its left */
   --source-w: 25rem;
   --source-fit: min(var(--source-w), 100% - 4 * var(--fs-2) - var(--help) - 3 * var(--s2));
@@ -106,9 +112,12 @@
   --help: 24px;
   --tip-w: 24rem;
   --dot: 8px;
-  --chevron: 5px;
+  /* The chevron of a select: that of a menu's button (ICONS in app.js), in --ink (a url cannot read a variable) */
+  --chevron-img: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23f2eee6' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5 8 10l3.5-3.5'/%3E%3C/svg%3E");
   --logo: 28px;
+  --logo-lg: 48px;
   --swatch: 52px;
+  --meter-w: 48px;
   --meter-h: 4px;
   --switch-w: 28px;
   --switch-h: 16px;
@@ -116,7 +125,7 @@
   --toast-h: calc(var(--fs-2) * var(--lh-ui) + 2 * var(--s3) + 2 * var(--hair));
   --toast-lane: calc(var(--s5) + var(--toast-h) + var(--s2));
   --shadow: 0 24px 64px rgb(0 0 0 / .55);
-  /* The soft shadow of what tells something (a toast, a tip); a tip that opens upwards throws it upwards */
+  /* The soft shadow of what floats (a toast, a tip, a menu); a tip that opens upwards throws it upwards */
   --shadow-soft: 0 8px 24px rgb(0 0 0 / .4);
   --shadow-soft-up: 0 -8px 24px rgb(0 0 0 / .4);
 
@@ -148,14 +157,16 @@
   --dialog-w: 32rem;
   /* The settings: two columns, as wide as the window lets them up to this, so that nothing in them scrolls */
   --settings-w: 60rem;
-  --meter-w: 3rem;
-  --num-w: 7rem;
   --col-time: 4.5rem;
   --col-speaker: 3rem;
   --recording-state-w: calc(7 * var(--fs-2));
-  --action-w: calc(7.5 * var(--fs-2));
-  --action-pad: var(--s3);
+  /* The padding at the sides of each side of a two-way choice (narrower in a narrow window) */
+  --choice-pad: var(--s3);
+  /* A button of an icon and four characters ("作り直す", "一時停止"). What takes its place in turn ("中止", "再開") is given the same width. */
   --redo-w: calc(4 * var(--fs-2) + var(--icon) + var(--s2) + 2 * var(--s4) + 2 * var(--hair));
+  --pause-w: var(--redo-w);
+  /* The button that counts a download up ("ダウンロード中 100%") */
+  --counting-w: calc(10 * var(--fs-2) + 2 * var(--s4) + 2 * var(--hair));
   --segment-text-min: calc(7 * var(--fs-2));
   --tab-h: calc(var(--fs-3) * var(--lh-ui) + 2 * var(--s3));
   --memo-new-min: 2lh;
@@ -168,7 +179,11 @@
   --dur-in: 260ms;
   --dur-pulse: 1600ms;
   --pulse-lo: .45;
+  /* Curves: what moves or grows (--ease), what fades or changes colour (--ease-soft), what swings to and fro (--ease-swing), what runs at one speed (--ease-even) */
   --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-soft: ease-out;
+  --ease-swing: ease-in-out;
+  --ease-even: linear;
   --rise: 8px;
   --press: .97;
   --dur-meter: 100ms;
@@ -206,6 +221,13 @@
   --icon-ground-a: #291e33; --icon-ground-b: #0e0a11; --icon-metal-a: #f4e4c3; --icon-metal-b: #a3844f;
 }
 
+/* Where the browser can draw them, corners are squircles (the curve runs on from the straight sides), with radii 1.3 times those of the arcs, which look as round. What is round (a disc, a pill) and a theme's swatch (the corner of the icon in it) stay arcs. */
+@supports (corner-shape: squircle) {
+  :root { --r-ctl: 13px; --r-text: 5px; }
+  * { corner-shape: squircle; }
+  .play, .help, .dot, .spinner, .knob, .meter, .swatch { corner-shape: round; }
+}
+
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body {
@@ -227,6 +249,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 [hidden] { display: none !important; }
 h1, h2 { color: var(--gold); font-family: var(--serif); font-weight: var(--w-bold); line-height: var(--lh-head); font-feature-settings: "palt"; letter-spacing: var(--track-head); margin: 0; text-wrap: balance; }
 p { margin: 0; text-wrap: pretty; }
+b { font-weight: var(--w-bold); }
 
 /* ---------- Controls ---------- */
 button, .button {
@@ -236,7 +259,7 @@ button, .button {
   background: var(--button); color: var(--ink);
   font-size: var(--fs-2); font-weight: var(--w-bold); white-space: nowrap; cursor: pointer;
   text-decoration: none;
-  transition: background-color var(--dur), border-color var(--dur), color var(--dur), transform var(--dur) var(--ease);
+  transition: background-color var(--dur) var(--ease-soft), border-color var(--dur) var(--ease-soft), color var(--dur) var(--ease-soft), transform var(--dur) var(--ease);
 }
 button:hover, .button:hover { background: var(--button-hi); }
 button:active, .button:active { background: var(--button-lo); transform: scale(var(--press)); }
@@ -258,9 +281,9 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: non
 .stop:hover, .stop:active { filter: brightness(var(--rec-gain)); }
 .ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
 .ghost:hover { background: var(--surface); color: var(--ink); }
-.ghost:active { background: var(--raised); }
-/* Rows, tabs, controls inside text and controls with no face do not shrink when pressed: a face darkens instead, and where there is none, the words or the mark change colour (a switch, only by turning). */
-.item:active, .tab:active, .help:active, .switch:active, .lang:active, .more:active, .theme:active, .utterance button:active, .menu button:active { transform: none; }
+.ghost:active { background: var(--button-lo); }
+/* Rows, tabs, controls inside text and controls with no face do not shrink when pressed: a face darkens instead, and where there is none, the words or the mark change colour (a switch, only by turning). What takes a face only when hovered has, pressed, the face of a pressed button; a mark with no face, pressed, is a step dimmer than hovered. */
+.item:active, .tab:active, .help:active, .switch:active, .picker:active, .more:active, .swatch:active, .utterance button:active, .menu button:active { transform: none; }
 .large { height: var(--ctl-h-lg); padding: 0 var(--s6); font-size: var(--fs-3); }
 
 input, select, textarea {
@@ -268,15 +291,15 @@ input, select, textarea {
   border: var(--hair) solid var(--edge); border-radius: var(--r-ctl);
   background: var(--surface); padding: 0 var(--s3);
   font-size: var(--fs-3);
+  transition: background-color var(--dur) var(--ease-soft), border-color var(--dur) var(--ease-soft), box-shadow var(--dur) var(--ease-soft);
 }
 input, select { height: var(--ctl-h-lg); }
 textarea { padding: var(--s3); line-height: var(--lh-ui); resize: vertical; }
 input::placeholder, textarea::placeholder { color: var(--ink-3); opacity: 1; }
+/* A select opens as a menu's button does: the same chevron, as far from its right end. */
 select {
-  appearance: none; padding-right: calc(var(--s5) + var(--s3)); cursor: pointer; text-overflow: ellipsis;
-  background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(-45deg, transparent 50%, var(--ink-2) 50%);
-  background-size: var(--chevron) var(--chevron); background-repeat: no-repeat;
-  background-position: right calc(var(--s5) - var(--stroke)) center, right calc(var(--s5) - var(--stroke) - var(--chevron)) center;
+  appearance: none; padding-right: calc(var(--s4) + var(--icon) + var(--s2)); cursor: pointer; text-overflow: ellipsis;
+  background-image: var(--chevron-img); background-size: var(--icon); background-repeat: no-repeat; background-position: right var(--s4) center;
 }
 select option { background: var(--surface); }
 label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bold); color: var(--ink-2); margin-bottom: var(--s2); }
@@ -290,7 +313,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
   width: max-content; max-width: min(var(--tip-w), 100%); padding: var(--s2) var(--s3);
   border: var(--hair) solid var(--float-edge); border-radius: var(--r-ctl); background: var(--float); color: var(--ink); box-shadow: var(--shadow-soft);
   font-size: var(--fs-2); line-height: var(--lh-ui); text-wrap: pretty;
-  opacity: 0; pointer-events: none; transition: opacity var(--dur);
+  opacity: 0; pointer-events: none; transition: opacity var(--dur) var(--ease-soft);
 }
 .help:hover + .tip, .help:focus + .tip { opacity: 1; }
 /* A tip near the bottom of the window or of a menu opens upwards. */
@@ -301,12 +324,12 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .why .tip { max-width: min(var(--tip-w), var(--main-w)); }
 .why:hover .tip, .why:has(:focus-visible) .tip { opacity: 1; }
 .why.end .tip { left: auto; right: 0; }
-/* A menu opens under its button (both in a .menu-host, or in a .why when the button can tell why it is disabled). A floating one is put by app.js where the window has room. */
+/* A menu opens under its button (both in a .menu-host, or in a .why when the button can tell why it is disabled). A placed one (.placed) is put by app.js where the window has room. It is made as a tip and a toast are: a face a step lighter than any it lies on, a dim line, a soft shadow. */
 .menu-host { position: relative; display: inline-flex; }
-.menu { position: absolute; top: calc(100% + var(--s1)); left: 0; z-index: var(--z-tip); display: grid; min-width: 100%; padding: var(--s1); border-radius: var(--r-ctl); background: var(--raised); box-shadow: var(--shadow); }
-.menu.float { position: fixed; min-width: 0; max-width: calc(100vw - 2 * var(--s1)); }
+.menu { position: absolute; top: calc(100% + var(--s1)); left: 0; z-index: var(--z-tip); display: grid; min-width: 100%; padding: calc(var(--s1) - var(--hair)); border: var(--hair) solid var(--float-edge); border-radius: var(--r-ctl); background: var(--float); box-shadow: var(--shadow-soft); }
+.menu.placed { position: fixed; min-width: 0; max-width: calc(100vw - 2 * var(--s1)); }
 .menu button { justify-content: flex-start; padding: 0 var(--s3); border-color: transparent; border-radius: var(--r-inner); background: transparent; }
-.menu button:hover, .menu button:focus-visible { background: var(--button-hi); }
+.menu button:hover, .menu button:focus-visible { background: var(--float-hi); }
 .menu button:active { background: var(--button); }
 .menu button:focus-visible { outline-offset: calc(-1 * var(--stroke)); }
 /* A row that is one of a set to choose from: a name over a note, and a check mark before the one in effect. One that cannot be chosen is dimmed, and tells why (within the width of the menu). */
@@ -321,26 +344,28 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .menu [aria-checked="false"] .icon { visibility: hidden; }
 .menu [aria-disabled] { opacity: var(--disabled); cursor: default; }
 .menu [aria-disabled]:hover { background: transparent; }
-/* A menu of short names (the language of a translation) is as wide as its longest row: none of them wraps. */
+/* A menu of short names (the language of a translation, the length of a segment) is as wide as its longest row: none of them wraps, and each is as tall as a button. */
 .menu.fit { width: max-content; }
-.menu.fit [role="menuitemradio"] { white-space: nowrap; }
+.menu.fit [role="menuitemradio"] { height: var(--ctl-h); padding-block: 0; white-space: nowrap; }
 /* A choice of two: the chosen side has the face of a button, on a sunken track. The two sides are equally wide; where they are too narrow for their words, the words go on two lines. */
 .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s1); min-width: 0; min-height: var(--ctl-h-lg); padding: var(--s1); border-radius: var(--r-ctl); background: var(--surface); }
 /* The chosen side also carries a check mark, so that it does not rely on its face alone. */
-.choice label { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s2); margin: 0; padding: var(--s1) var(--action-pad); border: var(--hair) solid transparent; border-radius: var(--r-inner); text-align: center; cursor: pointer; transition: background-color var(--dur), border-color var(--dur), color var(--dur); }
+.choice label { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--s2); margin: 0; padding: var(--s1) var(--choice-pad); border: var(--hair) solid transparent; border-radius: var(--r-inner); text-align: center; cursor: pointer; transition: background-color var(--dur) var(--ease-soft), border-color var(--dur) var(--ease-soft), color var(--dur) var(--ease-soft); }
 .choice label:hover { color: var(--ink); }
 .choice label:active { background: var(--button-lo); }
 .choice label:not(:has(:checked)) .icon { display: none; }
 .choice label:has(:checked) { border-color: var(--button-edge); background: var(--button); color: var(--ink); }
 .choice input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: none; border-radius: inherit; background: transparent; cursor: pointer; }
-.choice input:focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: var(--stroke); }
+/* The ring of the side in focus is drawn inside it, off the edge of the track. */
+.choice input:focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: calc(-1 * var(--stroke)); }
 /* A switch: something that takes effect at once, turned on and off. It has no face: only its groove and knob, in a hit area as tall as a button, at the right end of the row that names what it turns on (only the switch is pressed, not the row). On, the knob slides to the right and the groove fills with pearl white. While it waits for a connection, a spinner stands in the place of the knob. */
 .switch { flex: none; margin-left: auto; padding: 0 var(--s2); border: none; background: transparent; }
 .switch:hover, .switch:active, .switch:disabled { background: transparent; }
 .switch:focus-visible { outline-offset: calc(-1 * var(--stroke)); }
 .switch[aria-checked="false"]:hover:not(:disabled) .knob::after { background: var(--ink-2); }
-.switch .knob { position: relative; flex: none; display: grid; place-items: center; width: var(--switch-w); height: var(--switch-h); border-radius: var(--r-pill); background: var(--side); transition: background-color var(--dur); }
-.switch .knob::after { content: ""; position: absolute; left: calc((var(--switch-h) - var(--knob)) / 2); top: calc((var(--switch-h) - var(--knob)) / 2); width: var(--knob); height: var(--knob); border-radius: 50%; background: var(--ink-3); transition: transform var(--dur) var(--ease), background-color var(--dur); }
+.switch[aria-checked="true"]:hover:not(:disabled) .knob { background: var(--pearl-hi); }
+.switch .knob { position: relative; flex: none; display: grid; place-items: center; width: var(--switch-w); height: var(--switch-h); border-radius: var(--r-pill); background: var(--side); transition: background-color var(--dur) var(--ease-soft); }
+.switch .knob::after { content: ""; position: absolute; left: calc((var(--switch-h) - var(--knob)) / 2); top: calc((var(--switch-h) - var(--knob)) / 2); width: var(--knob); height: var(--knob); border-radius: 50%; background: var(--ink-3); transition: transform var(--dur) var(--ease), background-color var(--dur) var(--ease-soft); }
 .switch[aria-checked="true"] .knob { background: var(--ink); }
 .switch[aria-checked="true"] .knob::after { background: var(--bg); transform: translateX(calc(var(--switch-w) - var(--switch-h))); }
 .switch .knob:has(.spinner)::after { display: none; }
@@ -348,13 +373,13 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* A switch that cannot be turned on stays in view, dimmed; why, and when it comes back, stands on its left in small faint words (a tip would cover the switch). */
 .reason { min-width: 0; margin-left: auto; font-size: var(--fs-1); line-height: var(--lh-head); color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; word-break: auto-phrase; }
 .reason:not([hidden]) + .switch { margin-left: 0; }
-/* The language translated into in real time: a menu's button with no face, in small faint words after the name of the translation's row. */
-.lang { height: var(--help); gap: var(--s1); padding: 0 var(--s1); border: none; border-radius: var(--r-inner); background: transparent; color: var(--ink-3); font-size: var(--fs-1); font-weight: var(--w-regular); }
-.lang:hover, .lang[aria-expanded="true"] { background: transparent; color: var(--ink); }
-.lang:active { background: transparent; color: var(--ink-2); }
-.lang .icon { width: var(--icon-sm); height: var(--icon-sm); }
-/* A toggle that mutes a track: a square button of its icon only. */
-.mute { flex: none; width: var(--ctl-h); padding: 0; }
+/* A value of a row picked from a menu (the language translated into in real time, the length of a segment): a menu's button with no face, in small faint words after the row's name or its "？". */
+.picker { height: var(--help); gap: var(--s1); padding: 0 var(--s1); border: none; border-radius: var(--r-inner); background: transparent; color: var(--ink-3); font-size: var(--fs-1); font-weight: var(--w-regular); }
+.picker:hover, .picker[aria-expanded="true"] { background: transparent; color: var(--ink); }
+.picker:active { background: transparent; color: var(--ink-2); }
+.picker .icon { width: var(--icon-sm); height: var(--icon-sm); }
+/* A button of its icon only (a toggle that mutes a track, the zoom, the arrows of the versions and the button that deletes one): square. */
+.square { flex: none; width: var(--ctl-h); padding: 0; }
 
 .icon { width: var(--icon); height: var(--icon); flex: none; fill: none; stroke: currentColor; stroke-width: var(--icon-stroke); stroke-linecap: round; stroke-linejoin: round; }
 /* A row of buttons. What differs by place is added in that place's section. */
@@ -368,7 +393,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .paused .dot { background: var(--ink-3); }
 /* The angle turns, not a transform: the browser draws what follows an animated transform on a layer of its own, where text comes out heavier, so the text under a spinner would change weight as it comes and goes. */
 @property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-.spinner { width: var(--icon-sm); height: var(--icon-sm); border: var(--stroke) solid var(--line); border-top-color: var(--ink); border-radius: 50%; flex: none; rotate: var(--turn); animation: spin var(--dur-spin) linear infinite; }
+.spinner { width: var(--icon-sm); height: var(--icon-sm); border: var(--stroke) solid var(--line); border-top-color: var(--ink); border-radius: 50%; flex: none; rotate: var(--turn); animation: spin var(--dur-spin) var(--ease-even) infinite; }
 @keyframes spin { to { --turn: 360deg; } }
 
 /* ---------- Motion ---------- */
@@ -379,16 +404,18 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 @keyframes pulse { to { opacity: var(--pulse-lo); } }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  .view, .welcome .form { animation: fade var(--dur-in) ease-out; }
+  .view, .welcome .form { animation: fade var(--dur-in) var(--ease-soft); }
   .pane { animation: rise var(--dur-in) var(--ease); }
-  .modal { animation: fade var(--dur) ease-out; }
+  .modal { animation: fade var(--dur) var(--ease-soft); }
   .dialog { animation: pop var(--dur-in) var(--ease); }
   .menu { animation: rise var(--dur) var(--ease); }
   .toast { animation: toast-in var(--dur-in) var(--ease); }
   /* A newly arrived utterance, and a finished translation or summary */
   .arrive { animation: rise var(--dur-in) var(--ease); }
+  /* The utterances of a transcript arrive again and again while recording: they only fade in. */
+  .utterance.arrive { animation: fade var(--dur-in) var(--ease-soft); }
   /* The recording dot pulses slowly (it stops while paused). */
-  .dot { animation: pulse var(--dur-pulse) ease-in-out infinite alternate; }
+  .dot { animation: pulse var(--dur-pulse) var(--ease-swing) infinite alternate; }
   .paused .dot { animation: none; }
   /* The check mark after a copy appears by drawing its line. */
   .icon.drawn path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw var(--dur-in) var(--ease) forwards; }
@@ -407,16 +434,17 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .side-head { padding: var(--s4); display: grid; gap: var(--s4); border-bottom: var(--hair) solid var(--line); }
 .side-head .why > button { flex: 1; }
 .side-search { position: relative; padding: var(--s4) var(--s4) 0; }
-.side-search input { height: var(--ctl-h); padding-right: var(--ctl-h); font-size: var(--fs-2); }
+.side-search input { height: var(--ctl-h); padding: 0 var(--ctl-h) 0 calc(var(--s3) - var(--hair)); font-size: var(--fs-2); }
 .side-search input::-webkit-search-cancel-button { appearance: none; display: none; }
-/* The clear button sits in the field's right end, as tall as the field; it takes a face only when hovered. */
-.side-search .clear { position: absolute; top: var(--s4); right: var(--s4); width: var(--ctl-h); padding: 0; border-color: transparent; background: transparent; color: var(--ink-2); }
-.side-search .clear:hover { background: var(--button-hi); color: var(--ink); }
+/* The clear button sits in the field's right end, as tall as the field; it takes a face only when hovered, drawn a little inside the field's line (its corner the field's, narrowed by as much). */
+.side-search .clear { position: absolute; top: var(--s4); right: var(--s4); width: var(--ctl-h); padding: calc(var(--s1) - var(--hair)); border-color: transparent; background: transparent; background-clip: content-box; color: var(--ink-2); }
+.side-search .clear:hover { background-color: var(--button-hi); color: var(--ink); }
+.side-search .clear:active { background-color: var(--button-lo); }
 /* The name links out to the GitHub page (where the latest version is). */
 /* It takes a face when hovered, as tall as a button; the padding around it is cancelled by as much margin, so the logo stays in place. */
-.brand { display: flex; align-items: center; gap: var(--s3); width: fit-content; padding: calc((var(--ctl-h) - var(--logo)) / 2) var(--s2) calc((var(--ctl-h) - var(--logo)) / 2) calc((var(--ctl-h) - var(--logo)) / 2); margin: calc((var(--logo) - var(--ctl-h)) / 2) calc(-1 * var(--s2)) calc((var(--logo) - var(--ctl-h)) / 2) calc((var(--logo) - var(--ctl-h)) / 2); font-feature-settings: "palt"; font-family: var(--serif); font-weight: var(--w-bold); font-size: var(--fs-4); letter-spacing: var(--track-head); color: var(--gold); text-decoration: none; border-radius: var(--r-ctl); transition: color var(--dur), background-color var(--dur); }
+.brand { display: flex; align-items: center; gap: var(--s3); width: fit-content; padding: calc((var(--ctl-h) - var(--logo)) / 2) var(--s2) calc((var(--ctl-h) - var(--logo)) / 2) calc((var(--ctl-h) - var(--logo)) / 2); margin: calc((var(--logo) - var(--ctl-h)) / 2) calc(-1 * var(--s2)) calc((var(--logo) - var(--ctl-h)) / 2) calc((var(--logo) - var(--ctl-h)) / 2); font-feature-settings: "palt"; font-family: var(--serif); font-weight: var(--w-bold); font-size: var(--fs-4); letter-spacing: var(--track-head); color: var(--gold); text-decoration: none; border-radius: var(--r-ctl); transition: color var(--dur) var(--ease-soft), background-color var(--dur) var(--ease-soft); }
 .brand:hover { color: var(--gold-hi); background: var(--surface); }
-.brand:active { background: var(--raised); }
+.brand:active { background: var(--button-lo); }
 .brand img { width: var(--logo); height: var(--logo); display: block; }
 /* The rows' faces span the width of the search field, and their icons, the months and the words in the field start at one edge. */
 .list { flex: 1; overflow: auto; padding: 0 var(--s4) var(--s4); }
@@ -437,9 +465,9 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .item .title { display: flex; align-items: center; gap: var(--s2); max-width: 100%; font-size: var(--fs-2); font-weight: var(--w-bold); color: var(--ink); }
 .item .title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The "…" has no face: only its mark, which brightens when hovered. It shows while the row is hovered or has focus, and on the open session; the title and the found words then end short of it. The date's line, which wraps rather than ends short, always does, so the row keeps its height. */
-.more { position: absolute; top: 0; bottom: 0; right: var(--more-inset); width: var(--ctl-h); margin: auto 0; padding: 0; border: none; border-radius: var(--r-inner); background: transparent; color: var(--ink-2); opacity: 0; transition: opacity var(--dur), color var(--dur); }
+.more { position: absolute; top: 0; bottom: 0; right: var(--more-inset); width: var(--ctl-h); margin: auto 0; padding: 0; border: none; border-radius: var(--r-inner); background: transparent; color: var(--ink-2); opacity: 0; transition: opacity var(--dur) var(--ease-soft), color var(--dur) var(--ease-soft); }
 .more:hover { background: transparent; color: var(--ink); }
-.more:active { background: transparent; color: var(--ink-3); }
+.more:active { background: transparent; color: var(--ink-2); }
 .entry:is(:hover, :focus-within, .on) .more { opacity: 1; }
 .entry:is(:hover, :focus-within, .on) .item :is(.title, .hit), .item .sub { max-width: calc(100% - var(--ctl-h) - var(--more-inset) - var(--s2) + var(--s3)); }
 /* Renaming: a field over the title, its words where the title's were. */
@@ -453,8 +481,9 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .item .hit mark { background: none; color: var(--ink); font-weight: var(--w-bold); }
 ::highlight(found) { background-color: var(--select); color: var(--ink); }
 .list .empty { font-size: var(--fs-2); padding: var(--s5) var(--s3); }
-.side-foot { display: flex; justify-content: space-between; padding: var(--s2); border-top: var(--hair) solid var(--line); }
-.side-foot .ghost { padding: 0 var(--s2); }
+/* Their faces keep within the width of the rows above, and their icons start where the rows' do. */
+.side-foot { display: flex; justify-content: space-between; padding: var(--s2) var(--s4); border-top: var(--hair) solid var(--line); }
+.side-foot .ghost { padding: 0 calc(var(--s3) - var(--hair)); }
 
 .main { min-width: 0; min-height: 0; display: flex; }
 .view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: var(--s6) var(--view-pad) 0; }
@@ -480,31 +509,31 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .form .actions { justify-content: space-between; gap: var(--s4); }
 .form .actions .primary { margin-left: auto; }
 .form .start { justify-self: end; }
-/* What is chosen for the recording (the devices, and what the recording does besides recording): one face, a setting a row, the rows parted by a line. A row does not light when hovered, and only its control is pressed. A row's name and its "？" are on the left, its control on the right; a choice too wide for the row goes under the name. Their tips open upwards: below them is the bottom of the window. */
-.options { display: grid; gap: var(--hair); padding: var(--s1); border-radius: var(--r-ctl); background: var(--surface); }
+/* What is chosen for the recording (the devices, and what the recording does besides recording): one face, a setting a row, the rows parted by a line. A row does not light when hovered, and only its control is pressed. A row's name and its "？" are on the left, its control on the right; a choice too wide for the row goes under the name. Their tips open upwards: below them is the bottom of the window. The controls end at one edge on the right (a switch, by its knob), where the lines between the rows end too; the corner of the face is theirs, widened by the room around them. */
+.options { display: grid; gap: var(--hair); padding: var(--s1); border-radius: var(--r-panel); background: var(--surface); }
 .option { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: var(--option-h); padding: 0 var(--s1) 0 var(--s3); border-radius: var(--r-inner); }
-.option + .option::before, .option + .option-head::before { content: ""; position: absolute; left: var(--s3); right: var(--s3); top: calc(-1 * var(--hair)); height: var(--hair); background: var(--line); }
-.option > .label { margin: 0; color: var(--ink); font-size: var(--fs-2); font-weight: var(--w-bold); }
+.option + .option::before, .option + .option-head::before { content: ""; position: absolute; left: var(--s3); right: var(--s1); top: calc(-1 * var(--hair)); height: var(--hair); background: var(--line); }
+.option > .label { margin: 0; color: var(--ink); }
 /* A device, and the toggle that mutes its track: the menu of devices begins at the same place in both rows (under the name, where the row is narrow), and ends short of the mute toggle; a long name ends in "…". It is a control in a row, so it has a button's face, not a field's frame. */
 .option > .source { display: flex; gap: var(--s2); flex: 0 1 var(--source-fit); min-width: 0; margin-left: auto; }
-.option select { height: var(--ctl-h); border-color: var(--button-edge); background-color: var(--button); font-size: var(--fs-2); font-weight: var(--w-bold); transition: background-color var(--dur); }
+.option select { height: var(--ctl-h); padding-left: var(--s4); border-color: var(--button-edge); background-color: var(--button); font-size: var(--fs-2); font-weight: var(--w-bold); }
 .option select:hover { background-color: var(--button-hi); }
-.option > .choice { flex: 1 1 auto; max-width: max-content; min-height: calc(var(--ctl-h) + 2 * var(--s1)); margin-left: auto; background: var(--bg); }
+.option > .choice { flex: 1 1 auto; max-width: max-content; min-height: var(--option-h); margin-left: auto; background: var(--bg); }
+.option .switch { margin-right: calc(-1 * var(--s2)); }
 /* The heading of a group of rows (what is made in real time): small and faint, a line above it and none under it. */
 .option-head { position: relative; padding: var(--s2) var(--s3) 0; font-size: var(--fs-1); font-weight: var(--w-bold); color: var(--ink-3); }
-.note { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s4); border: var(--hair) solid var(--edge); border-radius: var(--r-ctl); font-size: var(--fs-2); color: var(--ink); }
+/* What has gone wrong and is waited for, told until it mends: a line around it, as around a failed segment. Its words start where the names of the rows above it do. */
+.note { display: flex; align-items: center; gap: var(--s4); padding: calc(var(--s3) - var(--hair)) calc(var(--s4) - var(--hair)); border: var(--hair) solid var(--edge); border-radius: var(--r-ctl); font-size: var(--fs-2); color: var(--ink); }
 .note p { flex: 1; min-width: 0; }
 
 /* ---------- Session ---------- */
 /* The session view is one column from the title to the body, as wide as the main pane. */
 #sessionView > :not(.pane), .transcript, .summary { width: 100%; }
-/* Actions on the session itself sit to the right of the title; the tab row holds only the switch between views. */
-.head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s5); row-gap: var(--s2); padding-bottom: var(--s5); }
-.head .actions { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
-.head .actions button { padding: 0 var(--action-pad); }
+/* The title's row holds the title and, under it, when the session was recorded and for how long. What is done to the session itself (renaming, its folder, deleting) is in the menu of its row in the list. */
+.head { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--s2); padding-bottom: var(--s5); }
 /* The title is a field that looks like a heading: hovered, it takes a face; in focus, a ring. Its padding is cancelled by as much margin, so the words stay in place. */
 .head .title {
-  width: calc(100% + 2 * var(--s2)); height: auto; padding: var(--s1) var(--s2); margin: calc(-1 * var(--s1)) calc(-1 * var(--s2)); border: none; border-radius: var(--r-ctl); background: transparent; transition: background-color var(--dur);
+  width: calc(100% + 2 * var(--s2)); height: auto; padding: var(--s1) var(--s2); margin: calc(-1 * var(--s1)) calc(-1 * var(--s2)); border: none; border-radius: var(--r-ctl); background: transparent; transition: background-color var(--dur) var(--ease-soft);
   color: var(--gold); font-family: var(--serif); font-weight: var(--w-bold); font-size: var(--fs-5); line-height: var(--lh-head); letter-spacing: var(--track-head); font-feature-settings: "palt";
   text-overflow: ellipsis;
 }
@@ -528,25 +557,26 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .recording-head .actions { justify-content: flex-end; margin-left: auto; }
 .recording-head .actions button { height: var(--ctl-h-lg); }
 /* "Pause" and "resume" take its place in turn: it is as wide either way, so that its left edge stays put. */
-#recordingPause { min-width: var(--action-w); }
+#recordingPause { min-width: var(--pause-w); }
 .recording-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3) var(--s6); padding-left: var(--s2); }
 .tool-group { display: grid; align-content: start; gap: var(--s1); min-width: 0; }
 .tool-head { font-size: var(--fs-1); font-weight: var(--w-bold); color: var(--ink-3); }
 .tool { position: relative; display: flex; align-items: center; gap: var(--s2); min-height: var(--ctl-h); min-width: 0; }
-.tool .name { flex: none; font-size: var(--fs-2); font-weight: var(--w-bold); }
+.tool .label { flex: none; margin: 0; color: var(--ink); }
 /* A track: its name in the colour of its side, its level, and the toggle that mutes it (muted, the toggle is filled with pearl white and its icon struck through). */
-.tool .name.me { color: var(--me); }
-.tool .name.other { color: var(--other); }
+.tool .label.me { color: var(--me); }
+.tool .label.other { color: var(--other); }
 .tool .meter { flex: 1; margin-inline: var(--s2); }
 /* While the translation cannot be turned on, its language gives its place to the reason (a narrow column has no room for both). */
-.tool:has(.reason:not([hidden])) .lang { display: none; }
+.tool:has(.reason:not([hidden])) .picker { display: none; }
 /* The knob of a switch ends where the stop button above does. */
 .tool .switch { margin-right: calc(-1 * var(--s2)); }
 .meter { min-width: var(--meter-w); height: var(--meter-h); border-radius: var(--r-pill); background: var(--side); overflow: hidden; }
-.meter i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); transition: transform var(--dur-meter) linear; }
+.meter i { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); transition: transform var(--dur-meter) var(--ease-even); }
 .meter.me i { background: var(--me); }
 .meter.other i { background: var(--other); }
-.recording-bar + .note { margin-block: calc(-1 * var(--s3)) var(--s5); }
+/* Under the bar, a note has the bar's corner, and its words start where the bar's names do. */
+.recording-bar + .note { margin-block: calc(-1 * var(--s3)) var(--s5); padding-inline: calc(var(--s3) + var(--s2) - var(--hair)); border-radius: var(--r-bar); }
 
 /* The model sits at the right end of the tabs' row (and of the heading's row in a new recording): a button as wide as the name of the model in effect, which opens the menu of models. Where the row is too narrow for it, the model takes a line of its own: above the tabs, which stay on the bottom line (the row wraps upwards, so its start is its bottom), and under the heading. */
 .tabs-row { position: relative; display: flex; flex-wrap: wrap-reverse; align-items: flex-start; column-gap: var(--s4); border-bottom: var(--hair) solid var(--line); }
@@ -555,15 +585,14 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* At the right end of the tabs' row: the model, and after it the zoom (a button of its icon only). */
 .tab-tools { min-width: 0; margin-left: auto; display: flex; align-items: center; gap: var(--s4); padding-bottom: calc((var(--tab-h) - var(--ctl-h)) / 2); }
 .tab-tools .model-pick { margin-left: 0; }
-.zoom { flex: none; width: var(--ctl-h); padding: 0; }
 .model-ctl { min-width: 0; display: flex; }
-.model-ctl > button { min-width: 0; padding: 0 var(--action-pad); }
+.model-ctl > button { min-width: 0; }
 .model-ctl > button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .model-pick > .tip { left: auto; right: 0; }
 /* There is one line under the selected tab, and it slides sideways when the tab changes (app.js puts its position and width in --tab-x and --tab-w). */
 .tabs::after { content: ""; position: absolute; left: 0; bottom: calc(-1 * var(--hair)); width: var(--tab-w, 0); height: var(--stroke); background: var(--ink); transform: translateX(var(--tab-x, 0)); transition: transform var(--dur-in) var(--ease), width var(--dur-in) var(--ease); }
 .tabs.still::after { transition: none; }
-.tab { height: auto; padding: var(--s3) 0; margin-bottom: calc(-1 * var(--hair)); border: none; border-bottom: var(--stroke) solid transparent; border-radius: 0; background: transparent; color: var(--ink-3); font-size: var(--fs-3); }
+.tab { height: auto; padding: var(--s3) 0; border: none; border-radius: var(--r-inner); background: transparent; color: var(--ink-3); font-size: var(--fs-3); }
 .tab:hover { background: transparent; color: var(--ink); }
 .tab:active { background: transparent; color: var(--ink-2); }
 .tab.on { color: var(--ink); }
@@ -576,7 +605,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .play .icon-pause, .playing .play .icon-play { display: none; }
 .playing .play .icon-pause { display: block; }
 .player-time { font-size: var(--fs-2); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-#playerSeek { flex: 1; height: var(--ctl-h); padding: 0; border: none; border-radius: 0; background: transparent; appearance: none; cursor: pointer; }
+#playerSeek { flex: 1; height: var(--ctl-h); margin: 0; padding: 0; border: none; border-radius: var(--r-inner); background: transparent; appearance: none; cursor: pointer; }
 #playerSeek::-webkit-slider-runnable-track { height: var(--meter-h); border-radius: var(--r-pill); background: linear-gradient(to right, var(--ink-2) var(--p, 0%), var(--line) var(--p, 0%)); }
 #playerSeek::-webkit-slider-thumb { appearance: none; width: var(--icon-sm); height: var(--icon-sm); margin-top: calc((var(--meter-h) - var(--icon-sm)) / 2); border-radius: 50%; background: var(--ink); }
 #playerSeek:focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: var(--stroke); }
@@ -587,13 +616,13 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 
 /* An utterance row lets its "now playing" face stick out a little on both sides, so the pane is widened by as much. */
 .pane { flex: 1; min-height: 0; overflow: auto; margin: 0 calc(-1 * var(--s3)); padding: var(--s4) var(--s3) var(--s7); }
-.utterance { position: relative; display: grid; grid-template-columns: var(--col-time) var(--col-speaker) minmax(0, 1fr); column-gap: var(--s3); align-items: start; padding: var(--s1) var(--s3); margin: var(--s4) calc(-1 * var(--s3)) 0; border-radius: var(--r-ctl); transition: background-color var(--dur); }
+.utterance { position: relative; display: grid; grid-template-columns: var(--col-time) var(--col-speaker) minmax(0, 1fr); column-gap: var(--s3); align-items: start; padding: var(--s1) var(--s3); margin: var(--s4) calc(-1 * var(--s3)) 0; border-radius: var(--r-ctl); transition: background-color var(--dur) var(--ease-soft); }
 .utterance.continued { margin-top: 0; }
 /* The utterance being played: a face, and a white line on the left (the same pearl white as the play button). */
 .utterance.now { background: var(--surface); }
 .utterance.now::before { content: ""; position: absolute; left: var(--s1); top: var(--s2); bottom: var(--s2); width: var(--stroke); border-radius: var(--r-pill); background: var(--ink); }
-/* The time and the speaker are buttons inside the text's line: hovered, they take a face, its padding cancelled by as much margin. */
-.utterance .time, .utterance .speaker { height: auto; padding: 0 var(--s1); margin-left: calc(-1 * var(--s1)); border: none; border-radius: var(--r-text); background: transparent; justify-content: flex-start; font-size: var(--fs-2); line-height: calc(var(--fs-3) * var(--lh-body)); }
+/* The time and the speaker are buttons inside the text's line, as wide as their words: hovered, they take a face, its padding cancelled by as much margin. */
+.utterance .time, .utterance .speaker { justify-self: start; height: auto; padding: 0 var(--s1); margin-left: calc(-1 * var(--s1)); border: none; border-radius: var(--r-text); background: transparent; justify-content: flex-start; font-size: var(--fs-2); line-height: calc(var(--fs-3) * var(--lh-body)); }
 .utterance .time { color: var(--ink-3); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
 .utterance button:hover { background: var(--raised); }
 .utterance button:active { background: var(--button-lo); }
@@ -610,16 +639,17 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .utterance.interim .text { color: var(--ink-3); }
 .utterance .text:focus { box-shadow: 0 0 0 var(--s1) var(--surface), 0 0 0 calc(var(--s1) + var(--stroke)) var(--ink); background: var(--surface); }
 
-.segment { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s4); padding: var(--s3) var(--s3) var(--s3) var(--s4); border-radius: var(--r-bar); background: var(--surface); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* A segment that waits for the user: a band as wide as the face of an utterance, its words starting where the times do, its button ending where the text does. */
+.segment { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2) var(--s3); margin: var(--s4) calc(-1 * var(--s3)) 0; padding: var(--s3); border-radius: var(--r-bar); background: var(--surface); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .segment p { flex: 1 1 var(--segment-text-min); min-width: 0; }
 .segment b { color: var(--ink); margin-right: var(--s2); }
 /* The reason of a button at the right end of a row keeps inside the row's left edge. */
 .segment .why .tip { max-width: min(var(--tip-w), var(--main-w) - 2 * var(--s4)); }
-.segment.error { border: var(--hair) solid var(--edge); background: transparent; }
+.segment.error { padding: calc(var(--s3) - var(--hair)); border: var(--hair) solid var(--edge); background: transparent; }
 .segment.error p { display: flex; flex-wrap: wrap; column-gap: var(--s2); }
 .segment.error p span { min-width: 0; }
 .spinner.idle { animation: none; border-top-color: var(--line); }
-/* What is going on: one plain line at the end of the transcript, its words starting where the times of the utterances do. */
+/* What is going on: one plain line at the end of the transcript. Its spinner starts where the times of the utterances do, and its words follow it. */
 .progress { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s4); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; word-break: auto-phrase; }
 .pane .empty { padding: var(--s6) 0; }
 
@@ -627,10 +657,9 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* "Redo" and the "stop" that takes its place while the work runs are the same width, so the buttons after them stay where they are. */
 .pane .actions .redo { min-width: var(--redo-w); }
 .pane .actions .sub { font-size: var(--fs-2); color: var(--ink-3); margin-left: var(--s2); }
-/* The versions of the transcript: an arrow on each side of where the shown one stands among them. Its figures are all of one width, so the arrows stay put as the count changes. The reasons of the two arrows open inwards, so that the right one keeps inside a narrow pane. */
+/* The versions of the transcript: an arrow on each side of where the shown one stands among them, and after them the button that deletes the one shown. The figures are all of one width, so the buttons stay put as the count changes. The reasons of the buttons on the right open leftwards, so that they keep inside a narrow pane. */
 .versions { display: inline-flex; align-items: center; gap: var(--s2); }
-.versions .step { width: var(--ctl-h); padding: 0; }
-.version-at { font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.version-position { font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* When and by which model the artifact was made: at the right end of the buttons' line, or, when it does not fit there, on a line of its own under them, at the left. */
 /* The empty item takes the room left on the buttons' line (the negative margin cancels the gap before it). */
 .pane .actions::after { content: ""; order: 1; flex: 1 0 0; margin-left: calc(-1 * var(--s2)); }
@@ -643,19 +672,19 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 .summary .error b, .transcript > .error b { margin-right: var(--s2); }
 .markdown { font-family: var(--read-font); font-weight: var(--read-weight); line-height: var(--lh-body); text-wrap: pretty; }
 .markdown h2 { font-size: var(--fs-4); margin: var(--s6) 0 var(--s2); }
-.markdown h2:first-child { margin-top: var(--s2); }
+/* The first heading stands where the first line of a transcript does. */
+.markdown h2:first-child { margin-top: var(--s5); }
 .markdown h3, .markdown h4 { font-size: var(--fs-3); font-weight: var(--w-bold); margin: var(--s4) 0 var(--s1); }
 .markdown ul { margin: 0; padding-left: var(--indent); }
 .markdown li::marker { color: var(--ink-3); }
 .markdown p { margin: var(--s2) 0; }
-.markdown b { font-weight: var(--w-bold); }
 
 /* ---------- Zoom ---------- */
 /* The text has the whole window: the sidebar, the title, the player and the memo are folded away (the player only hidden, so that it still plays). */
 /* The width of the main pane is worked out again here: :root has already resolved it with the sidebar's width. */
 .zoomed { --side-w: 0px; --main-w: calc(100vw - var(--side-w) - 2 * var(--view-pad)); }
 .zoomed .shell { grid-template-columns: minmax(0, 1fr); }
-.zoomed :is(.side, .grip, #sessionView > .head, #player, .memo-box) { display: none; }
+.zoomed :is(.side, .grip, #sessionView > .head, #playerBar, .memo-box) { display: none; }
 
 /* ---------- Overlays ---------- */
 .modal { position: fixed; inset: 0; z-index: var(--z-modal); display: grid; place-items: center; padding: var(--s5); background: var(--scrim); }
@@ -671,26 +700,32 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 [role="alertdialog"] h2 { color: var(--ink); }
 .dialog > p { color: var(--ink-2); line-height: var(--lh-body); }
 .dialog .actions { justify-content: flex-end; padding-top: var(--s2); }
+.dialog :is(button, .button):not(.primary, .help, .swatch) { background: var(--button-up); }
+.dialog :is(button, .button):not(.primary, .help, .swatch):hover { background: var(--button-up-hi); }
+.dialog :is(button, .button):not(.primary, .help, .swatch):active { background: var(--button-up-lo); }
+.dialog button:not(.primary, .help, .swatch):disabled { background: var(--button-up); }
 .dialog .version { margin-right: auto; display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-1); color: var(--ink-3); }
-.dialog .version button { padding: 0 var(--s3); font-size: var(--fs-2); }
 /* "See what changed" opens a page: it stands apart at the left of the answers. */
 .dialog .notes { margin-right: auto; }
+/* While it counts a download up, the button keeps one width, and its figures one width each. */
+#updateOk { font-variant-numeric: tabular-nums; }
+#updateOk.counting { min-width: var(--counting-w); }
 .key-row { display: flex; gap: var(--s2); }
 .key-row button { height: var(--ctl-h-lg); }
 .usage { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s4); row-gap: var(--s1); font-size: var(--fs-2); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* The counts end at one edge, so their units stand in a column. */
+.usage > :nth-child(even) { text-align: right; }
 .usage .full { color: var(--ink); font-weight: var(--w-bold); }
-/* Where Google tells the limits goes at the right end of the heading of today's use, so that the settings fit the default window. The link is taller than the heading: it overhangs the row evenly, so the heading stays level with the one in the other column. */
-.usage-head { margin-bottom: var(--s4); }
-.usage-head .external { margin-block: calc((var(--help) - var(--ctl-h)) / 2); margin-left: auto; }
-.unit { display: flex; align-items: center; gap: var(--s3); color: var(--ink-2); font-size: var(--fs-2); }
-.unit input { width: var(--num-w); }
+/* Where Google tells the limits: a link out, under the counts. */
+.usage + .external { margin-top: var(--s2); }
 /* The themes: each the icon in its colours. The one worn is ringed in the metal (the focus ring stays pearl white). */
 .theme-name { margin-left: var(--s2); font-size: var(--fs-2); color: var(--ink-3); }
 .themes { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.theme { width: var(--swatch); height: var(--swatch); padding: var(--s1); border: var(--stroke) solid transparent; border-radius: var(--r-swatch); background: transparent; }
-.theme:hover { background: var(--button); }
-.theme[aria-pressed="true"] { border-color: var(--gold); }
-.theme img { width: 100%; height: 100%; display: block; }
+.swatch { width: var(--swatch); height: var(--swatch); padding: var(--s1); border: var(--stroke) solid transparent; border-radius: var(--r-swatch); background: transparent; }
+.swatch:hover { background: var(--button-up); }
+.swatch:active { background: var(--button-up-lo); }
+.swatch[aria-pressed="true"] { border-color: var(--gold); }
+.swatch img { width: 100%; height: 100%; display: block; }
 /* A path can be any length, so it is kept to one line and its head is cut when it overflows (the tail tells where the sessions are; hovering shows all of it). */
 .path { font-family: var(--mono); font-size: var(--fs-2); color: var(--ink-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; }
 
@@ -700,21 +735,19 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
   border: var(--hair) solid var(--float-edge); border-radius: var(--r-ctl); background: var(--float); color: var(--ink); box-shadow: var(--shadow-soft);
   font-size: var(--fs-2); font-weight: var(--w-bold);
 }
-.toast.leaving { opacity: 0; transition: opacity var(--dur); }
+.toast.leaving { opacity: 0; transition: opacity var(--dur) var(--ease-soft); }
 .fatal { min-height: 100vh; display: grid; place-items: center; padding: var(--s6); color: var(--ink-3); text-align: center; }
 
 /* ---------- First run ---------- */
 .welcome { min-height: 100vh; display: grid; padding: var(--s6) var(--s5); overflow: auto; }
 .welcome .brand { font-size: var(--fs-5); margin-bottom: var(--s5); }
-.welcome .brand img { width: var(--s7); height: var(--s7); }
+.welcome .brand img { width: var(--logo-lg); height: var(--logo-lg); }
 .field-error { margin-top: var(--s2); font-size: var(--fs-2); color: var(--ink); }
 
 /* ---------- Narrow widths (down to the minimum window zoomed to 200%) ---------- */
 @media (max-width: 760px) {
-  :root { --side-w-default: var(--side-w-narrow); --main-min-w: var(--main-min-w-narrow); --view-pad: var(--view-pad-narrow); --action-pad: var(--s2); }
+  :root { --side-w-default: var(--side-w-narrow); --main-min-w: var(--main-min-w-narrow); --view-pad: var(--view-pad-narrow); --choice-pad: var(--s2); }
   .view { padding-top: var(--s5); }
-  .head { grid-template-columns: minmax(0, 1fr); }
-  .head .actions { grid-column: auto; grid-row: auto; padding-top: var(--s2); }
   .utterance { grid-template-columns: var(--col-time) minmax(0, 1fr); }
   .utterance .text { grid-column: 1 / -1; grid-row: 2; }
   /* Words still being spoken have no time, so going on from the same speaker, their line above the text would be empty. */

@@ -20,26 +20,26 @@
       <p class="field-error" id="firstKeyError" role="alert" hidden></p>
     </div>
     <div class="actions">
-      <a class="button" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="icon" data-icon="external"></svg>aistudio.google.com でキーを発行</a>
+      <a class="button external" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="icon" data-icon="external"></svg>aistudio.google.com でキーを発行</a>
       <button class="primary large" id="firstKeySave">登録して始める</button>
     </div>
   </form>
 </section>
 
-<div class="shell" id="shell" hidden>
+<div class="shell" id="appShell" hidden>
   <aside class="side">
     <div class="side-head">
       <a class="brand" href="https://github.com/tomoking2004/verba" target="_blank" rel="noopener"><img src="icon.svg" alt="">Verba</a>
       <span class="why"><button id="recordingNew"><svg class="icon" data-icon="plus"></svg><span>新しく録音</span></button><span class="tip" role="tooltip" hidden></span></span>
     </div>
     <div class="side-search">
-      <input id="search" type="search" placeholder="記録を検索" aria-label="記録を検索" title="タイトルと文字起こしを探す（Ctrl+F）">
+      <input id="searchInput" type="search" placeholder="記録を検索" aria-label="記録を検索" title="タイトルと文字起こしを探す（Ctrl+F）">
       <!-- The browser's own clear button is hidden (style.css): this one is drawn from the icon set. -->
-      <button type="button" class="clear" id="searchClear" aria-label="検索を消す" title="検索を消す（Esc）" hidden><svg class="icon" data-icon="cross"></svg></button>
+      <button class="clear" id="searchClear" aria-label="検索を消す" title="検索を消す（Esc）" hidden><svg class="icon" data-icon="cross"></svg></button>
     </div>
-    <nav class="list" id="list"></nav>
+    <nav class="list" id="sessionList"></nav>
     <!-- The menu of a session in the list: the row whose "…" (or right click) opened it holds it while it is open (app.js). -->
-    <div class="menu float" id="itemMenu" role="menu" hidden></div>
+    <div class="menu placed" id="itemMenu" role="menu" hidden></div>
     <div class="side-foot">
       <button class="ghost" id="settingsOpen"><svg class="icon" data-icon="gear"></svg>設定</button>
       <a class="button ghost" href="https://github.com/tomoking2004/verba#使い方" target="_blank" rel="noopener"><svg class="icon" data-icon="book"></svg>使い方</a>
@@ -55,11 +55,11 @@
         <div class="form-head">
           <h1>新しい録音</h1>
           <div class="model-pick">
-            <button type="button" class="help" aria-label="モデルの説明" aria-describedby="newModelTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="モデルの説明" aria-describedby="newModelTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip" role="tooltip" id="newModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や今日の利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
             <div class="model-ctl">
-              <button type="button" id="newModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="newModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
-              <div class="menu float" id="newModelMenu" role="menu" aria-label="モデル" hidden></div>
+              <button id="newModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="newModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu placed" id="newModelMenu" role="menu" aria-label="モデル" hidden></div>
             </div>
           </div>
         </div>
@@ -70,7 +70,7 @@
         <div>
           <div class="field-head">
             <label for="newMemo">メモ</label>
-            <button type="button" class="help" aria-label="メモの説明" aria-describedby="newMemoTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="メモの説明" aria-describedby="newMemoTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip" role="tooltip" id="newMemoTip">文字起こし・翻訳・要約の前提として、Gemini に<span class="nowrap">渡します。</span>人名や用語の表記、要約への注文を書きます。案内のメールをそのまま貼っても<span class="nowrap">かまいません。</span></span>
           </div>
           <textarea class="memo" id="newMemo" placeholder="例：面接官は人事の田中さんと開発部の佐藤さん。&#10;要約では、質問を漏れなく並べてほしい。"></textarea>
@@ -82,28 +82,31 @@
             <label class="label" for="micSelect">自分の声</label>
             <div class="source">
               <select id="micSelect"></select>
-              <button type="button" class="mute" id="newMuteMe" data-track="me"><svg class="icon" data-icon="mic"></svg></button>
+              <button class="square mute" id="newMeMute" data-track="me"><svg class="icon" data-icon="mic"></svg></button>
             </div>
           </div>
           <div class="option">
             <label class="label" for="speakerSelect">相手の声</label>
-            <button type="button" class="help" aria-label="相手の声の説明" aria-describedby="speakerTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="相手の声の説明" aria-describedby="speakerTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip up" role="tooltip" id="speakerTip">通話や動画の音を聞いている出力先（イヤホンなど）を選びます。そこから流れる音を相手の声として録ります。</span>
             <div class="source">
               <select id="speakerSelect"></select>
-              <button type="button" class="mute" id="newMuteOther" data-track="other"><svg class="icon" data-icon="speaker"></svg></button>
+              <button class="square mute" id="newOtherMute" data-track="other"><svg class="icon" data-icon="speaker"></svg></button>
             </div>
           </div>
           <div class="option">
             <span class="label" id="echoLabel">相手の声をマイクから除く</span>
-            <button type="button" class="help" aria-label="相手の声をマイクから除くの説明" aria-describedby="echoTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="相手の声をマイクから除くの説明" aria-describedby="echoTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip up" role="tooltip" id="echoTip">イヤホンを使わず、相手の声をスピーカーから出して聞くときに<span class="nowrap">入れます。</span>マイクにも入った相手の声を、<span class="nowrap">自分の発話から除きます。</span></span>
-            <button type="button" class="switch" id="echoCheck" role="switch" aria-checked="false" aria-labelledby="echoLabel"><span class="knob"></span></button>
+            <button class="switch" id="echoSwitch" role="switch" aria-checked="false" aria-labelledby="echoLabel"><span class="knob"></span></button>
           </div>
           <div class="option">
             <span class="label" id="liveLabel">文字起こしの出し方</span>
-            <button type="button" class="help" aria-label="文字起こしの出し方の説明" aria-describedby="liveTip"><svg class="icon" data-icon="help"></svg></button>
-            <span class="tip up" role="tooltip" id="liveTip">「録音中に出す」は、録音しながら区間ごとに送り、文字が順に出ます。「録音後にまとめて」は、停止後に全体を約 <span class="nowrap">10 分</span>ずつ送ります。送る回数は<span class="nowrap">ずっと少なくなります。</span></span>
+            <button class="help" aria-label="文字起こしの出し方の説明" aria-describedby="liveTip"><svg class="icon" data-icon="help"></svg></button>
+            <span class="tip up" role="tooltip" id="liveTip">「録音中に出す」は、録音しながら区間ごとに送り、文字が順に出ます。区間が長いほど送る回数は減り、文字が出るまでの遅れは<span class="nowrap">長くなります。</span>「録音後にまとめて」は、停止後に全体を約 <span class="nowrap">10 分</span>ずつ送ります。送る回数は<span class="nowrap">ずっと少なくなります。</span></span>
+            <!-- How long a segment is, while the transcript is made as the recording goes (hidden with the other choice). -->
+            <button class="picker" id="segmentSeconds" aria-haspopup="menu" aria-expanded="false" aria-controls="segmentSecondsMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+            <div class="menu fit placed" id="segmentSecondsMenu" role="menu" aria-label="区間の長さ" hidden></div>
             <div class="choice" role="radiogroup" aria-labelledby="liveLabel">
               <label><input type="radio" name="live" id="liveOn"><svg class="icon" data-icon="check"></svg>録音中に出す</label>
               <label><input type="radio" name="live" id="liveOff"><svg class="icon" data-icon="check"></svg>録音後にまとめて</label>
@@ -113,21 +116,23 @@
           <div class="option-head">リアルタイム</div>
           <div class="option">
             <span class="label">文字起こし</span>
-            <button type="button" class="help" aria-label="リアルタイムの文字起こしの説明" aria-describedby="realtimeTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="リアルタイムの文字起こしの説明" aria-describedby="realtimeTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip up" role="tooltip" id="realtimeTip">話した言葉を、すぐに文字にします。速いぶん、誤りは<span class="nowrap">多めです。</span>「録音中に出す」では、区間の文字起こしが届くと、その文字に<span class="nowrap">替わります。</span>「録音後にまとめて」では、停止後の文字起こしとは別の版として<span class="nowrap">残ります。</span></span>
             <span class="reason" id="newRealtimeWhy" hidden></span>
-            <button type="button" class="switch" id="newRealtime" role="switch" aria-checked="false" aria-label="リアルタイムの文字起こし" aria-describedby="newRealtimeWhy"><span class="knob"></span></button>
+            <button class="switch" id="newRealtimeSwitch" role="switch" aria-checked="false" aria-label="リアルタイムの文字起こし" aria-describedby="newRealtimeWhy"><span class="knob"></span></button>
           </div>
           <div class="option">
             <span class="label">翻訳</span>
-            <button type="button" class="help" aria-label="リアルタイムの翻訳の説明" aria-describedby="liveTranslateTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="リアルタイムの翻訳の説明" aria-describedby="liveTranslateTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip up" role="tooltip" id="liveTranslateTip">話した言葉を、すぐに訳して「翻訳」に出します。訳す先の言語で話された言葉は、<span class="nowrap">訳しません。</span>録音中に訳す先を替えると、それまでの訳は<span class="nowrap">消えます。</span>停止後も訳は残り、「作り直す」で文字起こしから<span class="nowrap">訳し直せます。</span></span>
-            <button type="button" class="lang" id="newLiveLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="newLiveLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
-            <div class="menu fit float" id="newLiveLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
+            <button class="picker" id="newLiveLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="newLiveLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+            <div class="menu fit placed" id="newLiveLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
             <span class="reason" id="newLiveTranslateWhy" hidden></span>
-            <button type="button" class="switch" id="newLiveTranslate" role="switch" aria-checked="false" aria-label="リアルタイムの翻訳" aria-describedby="newLiveTranslateWhy"><span class="knob"></span></button>
+            <button class="switch" id="newLiveTranslateSwitch" role="switch" aria-checked="false" aria-label="リアルタイムの翻訳" aria-describedby="newLiveTranslateWhy"><span class="knob"></span></button>
           </div>
         </div>
+        <!-- While Windows does not give the list of devices: told here until it does, then gone without a word. -->
+        <div class="note" id="devicesWarning" hidden><p>Windows の音声のデバイスを読み込めません。読み込めるようになるのを<span class="nowrap">待っています</span></p></div>
         <button class="primary large start" id="recordingStart">録音を開始</button>
       </div>
     </section>
@@ -135,12 +140,8 @@
     <section class="view" id="sessionView" hidden>
       <div class="head">
         <!-- The placeholder is UNTITLED in verba/store.py. -->
-        <input class="title" id="title" placeholder="無題の記録" aria-label="タイトル">
-        <div class="meta" id="meta"></div>
-        <div class="actions">
-          <button id="sessionReveal"><svg class="icon" data-icon="folder"></svg>フォルダを開く</button>
-          <button id="sessionDelete"><svg class="icon" data-icon="trash"></svg>削除</button>
-        </div>
+        <input class="title" id="sessionTitle" placeholder="無題の記録" aria-label="タイトル">
+        <div class="meta" id="sessionMeta"></div>
       </div>
 
       <div class="recording-bar" id="recordingBar" hidden>
@@ -159,22 +160,22 @@
         <div class="recording-tools">
           <div class="tool-group" role="group" aria-labelledby="tracksHead">
             <div class="tool-head" id="tracksHead">録る音</div>
-            <div class="tool"><span class="name me">自分</span><span class="meter me"><i id="levelMe"></i></span><button type="button" class="mute" id="muteMe" data-track="me"><svg class="icon" data-icon="mic"></svg></button></div>
-            <div class="tool"><span class="name other">相手</span><span class="meter other"><i id="levelOther"></i></span><button type="button" class="mute" id="muteOther" data-track="other"><svg class="icon" data-icon="speaker"></svg></button></div>
+            <div class="tool"><span class="label me">自分</span><span class="meter me"><i id="meLevel"></i></span><button class="square mute" id="meMute" data-track="me"><svg class="icon" data-icon="mic"></svg></button></div>
+            <div class="tool"><span class="label other">相手</span><span class="meter other"><i id="otherLevel"></i></span><button class="square mute" id="otherMute" data-track="other"><svg class="icon" data-icon="speaker"></svg></button></div>
           </div>
           <div class="tool-group" role="group" aria-labelledby="streamsHead">
             <div class="tool-head" id="streamsHead">リアルタイム</div>
             <div class="tool">
-              <span class="name">文字起こし</span>
+              <span class="label">文字起こし</span>
               <span class="reason" id="realtimeWhy" hidden></span>
-              <button type="button" class="switch" id="realtime" role="switch" aria-checked="false" aria-label="リアルタイムの文字起こし" aria-describedby="realtimeWhy"><span class="knob"></span></button>
+              <button class="switch" id="realtimeSwitch" role="switch" aria-checked="false" aria-label="リアルタイムの文字起こし" aria-describedby="realtimeWhy"><span class="knob"></span></button>
             </div>
             <div class="tool">
-              <span class="name">翻訳</span>
-              <button type="button" class="lang" id="liveLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="liveLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
-              <div class="menu fit float" id="liveLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
+              <span class="label">翻訳</span>
+              <button class="picker" id="liveLanguage" aria-haspopup="menu" aria-expanded="false" aria-controls="liveLanguageMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu fit placed" id="liveLanguageMenu" role="menu" aria-label="訳す先の言語" hidden></div>
               <span class="reason" id="liveTranslateWhy" hidden></span>
-              <button type="button" class="switch" id="liveTranslate" role="switch" aria-checked="false" aria-label="リアルタイムの翻訳" aria-describedby="liveTranslateWhy"><span class="knob"></span></button>
+              <button class="switch" id="liveTranslateSwitch" role="switch" aria-checked="false" aria-label="リアルタイムの翻訳" aria-describedby="liveTranslateWhy"><span class="knob"></span></button>
             </div>
           </div>
         </div>
@@ -182,7 +183,7 @@
       <div class="note" id="recordingWarning" hidden></div>
 
       <!-- The player and the memo belong to the whole session and do not change with the tabs, so they sit above the tabs. -->
-      <div class="player" id="player" hidden>
+      <div class="player" id="playerBar" hidden>
         <button class="play" id="playerPlay" aria-label="再生" title="再生（Space）">
           <svg class="icon-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5v9l7.5-4.5z"/></svg>
           <svg class="icon-pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 1.5h2.5v9H2.5zM7 1.5h2.5v9H7z"/></svg>
@@ -190,17 +191,17 @@
         <span class="player-time" id="playerNow">00:00</span>
         <input type="range" id="playerSeek" min="0" max="1" step="0.1" value="0" aria-label="再生位置">
         <span class="player-time" id="playerEnd">00:00</span>
-        <audio id="audio" preload="metadata"></audio>
+        <audio id="playerAudio" preload="metadata"></audio>
       </div>
 
       <!-- The transcript, the translation and the summary are built on the memo, so it sits above them. -->
       <div class="memo-box">
         <div class="field-head">
-          <label for="memo">メモ</label>
-          <button type="button" class="help" aria-label="メモの説明" aria-describedby="memoTip"><svg class="icon" data-icon="help"></svg></button>
-          <span class="tip" role="tooltip" id="memoTip">文字起こし・翻訳・要約は、このメモを前提に作られます。書き換えたあとに作り直すと、表記や内容に<span class="nowrap">反映されます。</span></span>
+          <label for="sessionMemo">メモ</label>
+          <button class="help" aria-label="メモの説明" aria-describedby="sessionMemoTip"><svg class="icon" data-icon="help"></svg></button>
+          <span class="tip" role="tooltip" id="sessionMemoTip">文字起こし・翻訳・要約は、このメモを前提に作られます。書き換えたあとに作り直すと、表記や内容に<span class="nowrap">反映されます。</span></span>
         </div>
-        <textarea class="memo" id="memo" placeholder="例：面接官は人事の田中さんと開発部の佐藤さん。&#10;要約では、質問を漏れなく並べてほしい。"></textarea>
+        <textarea class="memo" id="sessionMemo" placeholder="例：面接官は人事の田中さんと開発部の佐藤さん。&#10;要約では、質問を漏れなく並べてほしい。"></textarea>
       </div>
 
       <!-- The model applies to every tab (the next transcript, translation and summary), so it sits in their row. -->
@@ -213,14 +214,14 @@
         <!-- The zoom, at the very end, gives the text the whole window: it folds away what is above the tabs and the sidebar. -->
         <div class="tab-tools">
           <div class="model-pick">
-            <button type="button" class="help" aria-label="モデルの説明" aria-describedby="sessionModelTip"><svg class="icon" data-icon="help"></svg></button>
+            <button class="help" aria-label="モデルの説明" aria-describedby="sessionModelTip"><svg class="icon" data-icon="help"></svg></button>
             <span class="tip" role="tooltip" id="sessionModelTip">これから作る文字起こし・翻訳・要約に使う Gemini のモデルです。混雑や今日の利用上限で使えないときは、別のモデルに切り替えて<span class="nowrap">知らせます。</span></span>
             <div class="model-ctl">
-              <button type="button" id="sessionModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="sessionModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
-              <div class="menu float" id="sessionModelMenu" role="menu" aria-label="モデル" hidden></div>
+              <button id="sessionModel" data-model aria-haspopup="menu" aria-expanded="false" aria-controls="sessionModelMenu"><span></span><svg class="icon" data-icon="chevron"></svg></button>
+              <div class="menu placed" id="sessionModelMenu" role="menu" aria-label="モデル" hidden></div>
             </div>
           </div>
-          <button type="button" class="zoom" id="zoom" aria-pressed="false" aria-label="拡大" title="拡大"><svg class="icon" data-icon="expand"></svg></button>
+          <button class="square" id="sessionZoom" aria-pressed="false" aria-label="拡大" title="拡大"><svg class="icon" data-icon="expand"></svg></button>
         </div>
       </div>
 
@@ -231,16 +232,17 @@
             <span class="why"><button class="redo" id="transcriptRedo"><svg class="icon" data-icon="redo"></svg>作り直す</button><span class="tip" role="tooltip" hidden></span></span>
             <button class="redo" id="transcriptCancel" hidden><svg class="icon" data-icon="cross"></svg>中止</button>
             <div class="why">
-              <button id="transcriptCopy" aria-haspopup="menu" aria-expanded="false" aria-controls="copyMenu"><svg class="icon" data-icon="copy"></svg>テキストでコピー<svg class="icon" data-icon="chevron"></svg></button><span class="tip" role="tooltip" hidden></span>
-              <div class="menu" id="copyMenu" role="menu" hidden>
+              <button id="transcriptCopy" aria-haspopup="menu" aria-expanded="false" aria-controls="transcriptCopyMenu"><svg class="icon" data-icon="copy"></svg>テキストでコピー<svg class="icon" data-icon="chevron"></svg></button><span class="tip" role="tooltip" hidden></span>
+              <div class="menu" id="transcriptCopyMenu" role="menu" hidden>
                 <button role="menuitem" data-form="labelled">時刻と話者を付けて</button>
                 <button role="menuitem" data-form="plain">本文だけ</button>
               </div>
             </div>
             <span class="versions" id="transcriptVersions" hidden>
-              <span class="why"><button class="step" id="versionPrev" aria-label="前の版"><svg class="icon" data-icon="arrowLeft"></svg></button><span class="tip" role="tooltip" hidden></span></span>
-              <span class="version-at" id="versionAt"></span>
-              <span class="why end"><button class="step" id="versionNext" aria-label="次の版"><svg class="icon" data-icon="arrowRight"></svg></button><span class="tip" role="tooltip" hidden></span></span>
+              <span class="why"><button class="square" id="versionPrev" aria-label="前の版"><svg class="icon" data-icon="arrowLeft"></svg></button><span class="tip" role="tooltip" hidden></span></span>
+              <span class="version-position" id="versionPosition"></span>
+              <span class="why end"><button class="square" id="versionNext" aria-label="次の版"><svg class="icon" data-icon="arrowRight"></svg></button><span class="tip" role="tooltip" hidden></span></span>
+              <span class="why end"><button class="square" id="versionDelete" aria-label="この版を削除"><svg class="icon" data-icon="trash"></svg></button><span class="tip" role="tooltip" hidden></span></span>
             </span>
             <span class="sub made" id="transcriptMade"></span>
           </div>
@@ -275,7 +277,7 @@
         </div>
       </div>
       <div class="pane" id="summaryPane" hidden>
-        <div class="summary" id="summary"></div>
+        <div class="summary" id="summaryBody"></div>
       </div>
     </section>
 
@@ -293,7 +295,7 @@
       <div>
         <div class="field-head">
           <label for="apiKey">Gemini の API キー</label>
-          <button type="button" class="help" aria-label="API キーの説明" aria-describedby="apiKeyTip"><svg class="icon" data-icon="help"></svg></button>
+          <button class="help" aria-label="API キーの説明" aria-describedby="apiKeyTip"><svg class="icon" data-icon="help"></svg></button>
           <span class="tip" role="tooltip" id="apiKeyTip">Google AI Studio で発行したキーです。このアプリのデータフォルダにだけ保存され、記録には含まれません。入れ直すと<span class="nowrap">置き換わります。</span></span>
         </div>
         <div class="key-row">
@@ -302,32 +304,23 @@
         </div>
       </div>
       <div>
-        <div class="field-head">
-          <label for="segmentSeconds">録音中に出すときの区間の長さ</label>
-          <button type="button" class="help" aria-label="区間の長さの説明" aria-describedby="segmentSecondsTip"><svg class="icon" data-icon="help"></svg></button>
-          <span class="tip" role="tooltip" id="segmentSecondsTip">文字起こしを「録音中に出す」ときに、録音をこの長さごとに区切って送ります。長いほど送る回数が減りますが、文字が画面に出るまでの遅れも<span class="nowrap">長くなります。</span></span>
-        </div>
-        <!-- The range is the one verba/config.py keeps segment_seconds within. -->
-        <div class="unit"><input id="segmentSeconds" type="number" min="20" max="180" step="10"><span>秒</span></div>
-      </div>
-      <div>
         <div class="field-head"><span class="label" id="themeLabel">配色</span><span class="theme-name" id="themeName"></span></div>
-        <div class="themes" id="themes" role="group" aria-labelledby="themeLabel"></div>
+        <div class="themes" id="themeSwatches" role="group" aria-labelledby="themeLabel"></div>
       </div>
     </div>
     <div class="col">
       <div>
-        <div class="field-head usage-head">
+        <div class="field-head">
           <span class="label">今日の利用</span>
-          <button type="button" class="help" aria-label="今日の利用の説明" aria-describedby="usageTip"><svg class="icon" data-icon="help"></svg></button>
+          <button class="help" aria-label="今日の利用の説明" aria-describedby="usageTip"><svg class="icon" data-icon="help"></svg></button>
           <span class="tip" role="tooltip" id="usageTip">このアプリが今日 Gemini を使った回数です。区間 <span class="nowrap">1 つ</span>、固有名詞の直し、要約が、それぞれ <span class="nowrap">1 回</span>、翻訳は発話 200 ごとに <span class="nowrap">1 回</span>になります（応答が時間内に返らなかった分も数えます）。リアルタイムの文字起こしと翻訳は、送った音声の長さを分で<span class="nowrap">出します。</span>同じキーをほかで使った分は数えないので、この回数より早く今日の利用上限に達することがあります。上限の値は、Google が知らせたときに分かり、回復した後は回数に並べて出します。回数は、日本時間の <span class="nowrap">17 時</span>（米国の夏時間の間は <span class="nowrap">16 時</span>）に <span class="nowrap">0 に戻ります。</span></span>
-          <a class="button external" href="https://ai.dev/rate-limit" target="_blank" rel="noopener"><svg class="icon" data-icon="external"></svg>Google の画面で上限を確かめる</a>
         </div>
-        <div class="usage" id="usage"></div>
+        <div class="usage" id="usageRows"></div>
+        <a class="button external" href="https://ai.dev/rate-limit" target="_blank" rel="noopener"><svg class="icon" data-icon="external"></svg>Google の画面で上限を確かめる</a>
       </div>
       <div>
         <span class="label">保存先</span>
-        <div class="path" id="sessionsDir"></div>
+        <div class="path" id="sessionsFolder"></div>
       </div>
     </div>
     <div class="actions">
@@ -361,7 +354,7 @@
   </div>
 </div>
 
-<div class="toast" id="toast" role="status" hidden></div>
+<div class="toast" id="appToast" role="status" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

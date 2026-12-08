@@ -9,7 +9,7 @@ from datetime import datetime
 import soundfile as sf
 
 from . import realtime
-from .audio import CannotWrite, Capture, list_devices, split
+from .audio import CannotWrite, Capture, Hung, list_devices, resolve, split
 from .config import (BATCH_SECONDS, LANGUAGES, LIVE_TRANSLATE_MODEL, REALTIME_MODEL, SAMPLE_RATE, SPEAKER_ME,
                      SPEAKER_OTHER, USAGE_PATH, Settings, load_api_key, save_api_key)
 from .echo import echoed, remove_echo
@@ -43,6 +43,11 @@ class Controller:
         self._lock = threading.RLock()
         self._capture: Capture | None = None
         self._recording_sid: str | None = None
+        # A recording being started: start() finds its devices without the lock, which a hanging audio
+        # service could hold for long. stop() takes it away, which calls the start off.
+        self._starting: object | None = None
+        self._devices_read: dict | None = None  # The last list of devices read (devices())
+        self._devices_failed = False  # Listing them has failed since they were last read
         self._summarizing: set[str] = set()
         self._translating: set[str] = set()
         self._fixing_names: set[str] = set()
@@ -97,37 +102,61 @@ class Controller:
     def start(self, title: str = "", memo: str = "", muted: dict | None = None) -> dict:
         """Create a session and start recording into it. Return the session.
 
-        muted tells which tracks ("me", "other") start muted.
+        muted tells which tracks ("me", "other") start muted. The devices are found first, without the
+        lock (state() goes on answering meanwhile); the session is created only once they are.
         """
         with self._lock:
             if self._capture is not None:
                 raise UserError("録音を開始できませんでした。すでに録音中です")
+            if self._starting is not None:
+                raise UserError("録音を開始できませんでした。開始の途中です")
             if not self.gemini.available:
                 raise UserError("録音を開始できませんでした。Gemini の API キーが設定されていません")
-            muted = {key: bool(muted.get(key)) for key in ("me", "other")} if isinstance(muted, dict) else None
-            live = self.settings.get("live")
-            session = self.store.create(title, memo, self.settings.get("echo_removal"), live)
-            sid = session["id"]
-            if self.settings.get("realtime") and not self._realtime_blocked():
-                self._realtime_start(sid)  # Before the capture, so that the stream hears it from the first word
-            if self.settings.get("live_translate") and not self._translation_blocked():
-                self._translation_start(sid, self.settings.get("live_language"))
+            ticket = self._starting = object()
+            mic_id, speaker_id = self.settings.get("mic"), self.settings.get("speaker")
+        try:
             try:
-                capture = Capture(self.store.audio_path(sid), self.settings.get("mic"), self.settings.get("speaker"),
-                                  self.settings.get("segment_seconds") if live else None,
-                                  on_segment=lambda start, end, mic, system: self._on_segment(sid, start, end, mic, system),
-                                  muted=muted, on_audio=self._on_audio)
-                capture.start()
+                devices = resolve(mic_id, speaker_id)
+            except Hung as exc:
+                raise UserError("録音を開始できませんでした。Windows の音声のデバイスが応答しません") from exc
             except Exception as exc:
-                log.exception("cannot start capture")
-                self._detach_realtime()  # Nothing was streamed: a stream connects with the first audio.
-                self._detach_translation()
-                self.store.delete(sid)
-                why = "保存先に書き込めません" if isinstance(exc, CannotWrite) else "「自分の声」か「相手の声」のデバイスを開けません"
-                raise UserError(f"録音を開始できませんでした。{why}") from exc
-            self._capture, self._recording_sid = capture, sid
-            log.info("recording started: %s (%s)", sid, capture.device_names)
-            return self.store.get(sid)
+                log.exception("cannot find the devices to record")
+                raise UserError("録音を開始できませんでした。「自分の声」か「相手の声」のデバイスを開けません") from exc
+            with self._lock:
+                if self._starting is not ticket:
+                    raise UserError("録音を開始できませんでした。開始の途中で停止しました")
+                return self._begin(devices, title, memo, muted)
+        finally:
+            with self._lock:
+                if self._starting is ticket:
+                    self._starting = None
+
+    def _begin(self, devices, title: str, memo: str, muted: dict | None) -> dict:
+        """Create the session and start recording into it from devices (call with the lock held)."""
+        muted = {key: bool(muted.get(key)) for key in ("me", "other")} if isinstance(muted, dict) else None
+        live = self.settings.get("live")
+        session = self.store.create(title, memo, self.settings.get("echo_removal"), live)
+        sid = session["id"]
+        if self.settings.get("realtime") and not self._realtime_blocked():
+            self._realtime_start(sid)  # Before the capture, so that the stream hears it from the first word
+        if self.settings.get("live_translate") and not self._translation_blocked():
+            self._translation_start(sid, self.settings.get("live_language"))
+        try:
+            capture = Capture(self.store.audio_path(sid), devices,
+                              self.settings.get("segment_seconds") if live else None,
+                              on_segment=lambda start, end, mic, system: self._on_segment(sid, start, end, mic, system),
+                              muted=muted, on_audio=self._on_audio)
+            capture.start()
+        except Exception as exc:
+            log.exception("cannot start capture")
+            self._detach_realtime()  # Nothing was streamed: a stream connects with the first audio.
+            self._detach_translation()
+            self.store.delete(sid)
+            why = "保存先に書き込めません" if isinstance(exc, CannotWrite) else "「自分の声」か「相手の声」のデバイスを開けません"
+            raise UserError(f"録音を開始できませんでした。{why}") from exc
+        self._capture, self._recording_sid = capture, sid
+        log.info("recording started: %s (%s)", sid, capture.device_names)
+        return self.store.get(sid)
 
     def pause(self) -> None:
         """Pause the recording, if there is one."""
@@ -192,9 +221,13 @@ class Controller:
             self.settings.update(changes)
 
     def stop(self) -> None:
-        """Stop recording, if there is one. The session is ended even if the recording cannot be closed."""
+        """Stop recording, if there is one, or call off one being started.
+
+        The session is ended even if the recording cannot be closed.
+        """
         with self._lock:
             if self._capture is None:
+                self._starting = None  # A start still finding its devices is called off.
                 return
             capture, sid = self._capture, self._recording_sid
             self._capture, self._recording_sid = None, None
@@ -625,18 +658,24 @@ class Controller:
     def state(self) -> dict:
         """Return what the UI polls: the live recording, whether a key is set, and the model in use.
 
-        levels, in the recording, tells which devices have failed (errors) and which have handed over no
-        audio yet, a few seconds after the start (waiting: Capture._watch()).
+        levels, in the recording, tells which devices have been lost (errors), which hand over no audio
+        (waiting: Capture._watch()), and whether my microphone gives nothing but silence (silent). starting
+        tells that a recording is being started (start() is finding its devices).
         """
         with self._lock:
-            capture, sid = self._capture, self._recording_sid
+            capture, sid, starting = self._capture, self._recording_sid, self._starting is not None
         rec = None
         if capture is not None:
             rec = {"session": sid, "seconds": capture.seconds, "paused": capture.paused,
                    "levels": capture.levels(), "devices": capture.device_names,
                    "muted": dict(capture.muted), "live": capture.live, "realtime": self._realtime_state(),
                    "translation": self._translation_state(sid)}
-        return {"recording": rec, "has_key": self.gemini.available, "model": self.gemini.status()}
+        return {"recording": rec, "starting": starting, "has_key": self.gemini.available, "model": self.gemini.status()}
+
+    def recording(self) -> bool:
+        """Whether a recording goes on or is being started. Unlike state(), it costs nothing to ask."""
+        with self._lock:
+            return self._capture is not None or self._starting is not None
 
     def session(self, sid: str) -> dict:
         """Return a session together with the work in progress on it.
@@ -679,8 +718,24 @@ class Controller:
                     or sid in self._fixing_names or sid in self._preparing or sid in self._finishing)
 
     def devices(self) -> dict:
-        """Return the microphones and output devices to choose from."""
-        return list_devices()
+        """Return the microphones and output devices to choose from.
+
+        If the audio service does not answer, or fails, the last list read (or an empty one) is returned,
+        with unavailable set, so that the screen can tell it.
+        """
+        try:
+            found = list_devices()
+        except Hung:
+            pass
+        except Exception:  # noqa: BLE001
+            if not self._devices_failed:  # Logged once until it succeeds: the screen asks every few seconds.
+                log.exception("cannot list the devices")
+            self._devices_failed = True
+        else:
+            self._devices_read, self._devices_failed = found, False
+            return {**found, "unavailable": False}
+        empty = {"mics": [], "speakers": [], "default_mic": None, "default_speaker": None}
+        return {**(self._devices_read or empty), "unavailable": True}
 
     # ---- Editing a session ----
     def update_session(self, sid: str, changes: dict) -> dict:
@@ -724,7 +779,7 @@ class Controller:
     def retranscribe(self, sid: str) -> None:
         """Transcribe the whole recording again with the current title and memo, in long pieces.
 
-        The transcript so far stays as a version (show() and cancel() bring it back). The new one
+        The transcript so far stays as a version (switch_version() and cancel() bring it back). The new one
         is added after the last version and starts empty.
         """
         with self._lock:
@@ -804,6 +859,40 @@ class Controller:
 
             if not self.store.mutate(sid, apply):
                 raise UserError("版を切り替えられませんでした。その版の文字起こしはありません")
+
+    def delete_version(self, sid: str, index: int) -> None:
+        """Delete the version of the transcript shown, at index (from 0), edits and all.
+
+        Then the one before it is shown (the one after, if it was the first). The copies of session.json
+        kept from older shapes go too, as they hold it (Store.drop_backups()): first, so that the words deleted
+        are left nowhere; if the session cannot be saved after that, the version stays without the copies.
+        The translation and the summary stay: they belong to no version.
+        """
+        with self._lock:
+            if self._in_progress(sid):
+                raise UserError("版を削除できませんでした。文字起こしの途中です")
+            s = self.store.get(sid)
+            if type(index) is not int or index != s["version"]:
+                raise UserError("版を削除できませんでした。その版の文字起こしはありません")
+            if not s["versions"]:
+                raise UserError("版を削除できませんでした。ほかに版がありません")
+            try:  # First, so that a failure leaves the version where it was
+                self.store.drop_backups(sid)
+            except OSError as exc:
+                log.exception("cannot delete the old copies of %s", sid)
+                raise UserError("版を削除できませんでした。ほかのアプリが記録のファイルを使っています") from exc
+
+            def apply(s: dict) -> None:
+                versions = versions_of(s)
+                del versions[index]
+                show_version(s, versions, max(0, index - 1))
+                s["redo_from"] = None
+
+            try:
+                self.store.mutate(sid, apply, strict=True)
+            except OSError as exc:
+                raise UserError("版を削除できませんでした。記録のファイルに書き込めません") from exc
+            log.info("version %d of %s deleted", index, sid)
 
     def _prepare(self, sid: str, queue: bool = True) -> None:
         """Cut the recording of an ended session into long pieces and queue them (if queue), in the background.
@@ -979,9 +1068,10 @@ class Controller:
             pass
 
         def apply(s: dict) -> None:
-            if s["live"]:  # As in stop(): what was recorded after the last cut becomes the last segment.
-                last = max((seg["end"] for seg in s["segments"]), default=0.0)
-                s["segments"].append(new_segment(last, max(last, seconds)))
+            last = max((seg["end"] for seg in s["segments"]), default=0.0)
+            # As in stop(): what was recorded after the last cut becomes the last segment, if anything was.
+            if s["live"] and seconds > last:
+                s["segments"].append(new_segment(last, seconds))
             s.update(status="done", duration=round(seconds, 2))
 
         self.store.mutate(sid, apply)
@@ -991,10 +1081,10 @@ class Controller:
 
         An ended session without segments was interrupted before its recording was cut (one not
         transcribed while recording, or a re-transcription): it is cut now, once the words transcribed
-        in real time, if any, have become a version.
+        in real time, if any, have become a version. One that recorded nothing (0 s) is left without segments.
         """
         session = self.store.get(sid)
-        if not session["segments"]:
+        if not session["segments"] and session["duration"] > 0:
             self._settle(sid)
             self._prepare(sid)
         for seg in session["segments"]:

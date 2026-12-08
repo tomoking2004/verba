@@ -42,7 +42,8 @@ const icon = (name) => `<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"
 for (const el of document.querySelectorAll("svg[data-icon]")) el.outerHTML = icon(el.dataset.icon);
 
 let config = null;          // /api/config
-let devices = null;         // /api/devices (asked again while the new-recording view is shown: devices come and go)
+let devices = null;         // /api/devices (asked again while the new-recording view is shown: devices come and go). Not read yet: null
+let starting = false;       // A recording is being started (starting in /api/state)
 let sessions = [];          // The list
 let current = null;         // The session on screen (/api/sessions/<id>)
 let live = null;            // The live recording (recording in /api/state)
@@ -51,11 +52,15 @@ let heard = { session: null };  // The other side in the live recording: its lou
 let hits = {};              // Sessions the search matched by an utterance (id -> the hit)
 
 /* ---------- Common ---------- */
+const READ_WAIT = 8000;  // Milliseconds a GET may take. One that never returns would otherwise hold a connection, and the browser has only six.
 async function api(method, path, body) {
+  const timeout = method === "GET" ? AbortSignal.timeout(READ_WAIT) : undefined;
   const res = await fetch(path, {
     method, headers: body ? { "Content-Type": "application/json" } : {},
-    body: body ? JSON.stringify(body) : undefined,
-  }).catch(() => { throw new Error("アプリの内部と通信できませんでした。Verba を開き直してください"); });
+    body: body ? JSON.stringify(body) : undefined, signal: timeout,
+  }).catch(() => {
+    throw new Error(timeout?.aborted ? "アプリの内部が応答しませんでした。もう一度試してください" : "アプリの内部と通信できませんでした。Verba を開き直してください");
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "処理に失敗しました。もう一度試してください");
   return data;
@@ -99,7 +104,7 @@ function backLabel(iso) {
 }
 let toastTimer;
 function toast(msg, error) {
-  const t = $("toast");
+  const t = $("appToast");
   t.textContent = msg;  // A failure looks the same and stays longer. Its text says what happened and why, in one line.
   t.classList.remove("leaving"); t.hidden = false;
   clearTimeout(toastTimer);
@@ -148,9 +153,57 @@ for (const type of ["pointerover", "focusin"]) document.addEventListener(type, (
 });
 /* A disabled button gets no pointer events, so the reason it tells is also fitted when it is written, and again when the window is resized. */
 addEventListener("resize", () => { for (const tip of document.querySelectorAll(".why > .tip:not([hidden])")) fitTip(tip); });
+/* ---------- Keyboard focus ---------- */
+/* The focus is kept on something that can be seen and pressed: what hides, disables or redraws the control that holds it moves it to a place decided here. */
+/* Whether the focus can be on el: it is on screen, and can be pressed or written in. */
+const usable = (el) => !!el && el !== document.body && el.isConnected && !el.disabled && el.checkVisibility();
+/* The focus is nowhere: on nothing, or left on what has been hidden or disabled. */
+const adrift = () => !usable(document.activeElement);
+/* Put a focus that is nowhere on the first of these (ids) that can take it. For when what was pressed has gone; a focus that is somewhere is left alone. */
+function land(...ids) { if (adrift()) ids.map($).find(usable)?.focus({ preventScroll: true }); }
+/* Where the focus goes from a button that can no longer be pressed, or has gone: the first of these (ids) that can take it. */
+const NEIGHBOURS = {
+  versionPrev: ["versionNext", "transcriptRedo"], versionNext: ["versionPrev", "transcriptRedo"], versionDelete: ["versionPrev", "versionNext", "transcriptRedo", "transcriptCopy"],
+  transcriptRedo: ["transcriptCancel", "transcriptCopy"], transcriptCancel: ["transcriptRedo", "transcriptCopy"], transcriptCopy: ["transcriptRedo", "transcriptCancel"],
+  translationMake: ["translationLanguage"], summaryMake: ["summaryCopy"],
+  apiKeySave: ["apiKey"], updateOk: ["updateLater"],
+  newRealtimeSwitch: ["newLiveTranslateSwitch", "newLiveLanguage"], newLiveTranslateSwitch: ["newLiveLanguage"], realtimeSwitch: ["otherMute"], liveTranslateSwitch: ["realtimeSwitch", "otherMute"],
+};
+const neighbour = (id) => (NEIGHBOURS[id] || []).map($).find(usable);
+/* Before a button is disabled: the focus it holds goes to its neighbour. */
+function leave(button) { if (document.activeElement === button) neighbour(button.id)?.focus({ preventScroll: true }); }
+/* What is redrawn loses the focus it held, as its elements are made again or hidden. keepFocus() redraws (draw) what is inside root, and puts the focus back:
+   on the same control (by its id); on the same part of the same row (rows carry data-key; an utterance that is gone gives its place to the one now standing there);
+   or else on the first neighbour or fallback (ids) that can take it. When none can (the button is hidden while its work runs), the focus is owed:
+   a later redraw puts it back, unless it has gone elsewhere meanwhile. */
+const PARTS = [".time", ".speaker", ".text", ".others", "button"];
+const focusOwed = {};  // By the id of the root: the place of a focus not put back yet
+function keepFocus(root, draw, fallbacks = []) {
+  const at = document.activeElement, inside = usable(at) && root.contains(at);
+  let place = focusOwed[root.id];
+  delete focusOwed[root.id];
+  if (inside) {
+    const row = at.closest("[data-key]");
+    place = { id: at.id, key: row?.dataset.key, index: row ? [...root.querySelectorAll('[data-key^="u"]')].indexOf(row) : -1, part: PARTS.find((part) => at.matches(part)) };
+  } else if (usable(at)) place = null;  // The focus is elsewhere.
+  draw();
+  if (!place || (inside && usable(at))) return;  // Nothing to put back, or what held the focus is still there.
+  let found = null;
+  if (place.id) found = $(place.id);
+  else if (place.key) {
+    const utterances = [...root.querySelectorAll('[data-key^="u"]')];
+    const row = root.querySelector(`[data-key="${CSS.escape(place.key)}"]`) || (place.index < 0 ? null : utterances[Math.min(place.index, utterances.length - 1)]);
+    found = row?.querySelector(place.part);
+  } else if (place.part) found = root.querySelector(place.part);
+  const to = [found, neighbour(place.id), ...fallbacks.map($)].find(usable);
+  if (!to) focusOwed[root.id] = place;
+  else if (to !== document.activeElement) to.focus({ preventScroll: true });
+}
+
 /* A disabled button tells why (HTML) when its wrapper (.why) is hovered: a disabled control itself gets no mouse events. An empty reason enables it. */
 function setWhy(button, reason) {
   const tip = button.closest(".why").querySelector(".tip");
+  if (reason) leave(button);
   button.disabled = !!reason; tip.innerHTML = reason; tip.hidden = !reason;
   if (reason) requestAnimationFrame(() => fitTip(tip));
 }
@@ -162,7 +215,7 @@ const fold = (s) => s.normalize("NFKC").toLowerCase();
 const nearEnd = (pane) => pane.scrollHeight - pane.scrollTop - pane.clientHeight < 80;
 
 /* ---------- Menus ---------- */
-/* A menu opens from its button (which names it in aria-controls): under it, or, for a floating one (.float), wherever the window has room above or below it, clipped by no scrolling pane. The arrows move between its rows. A choice, Escape, and the focus leaving the menu and its button (a click elsewhere, Tab) close it. */
+/* A menu opens from its button (which names it in aria-controls): under it, or, for a placed one (.placed), wherever the window has room above or below it, clipped by no scrolling pane. The arrows move between its rows. A choice, Escape, and the focus leaving the menu and its button (a click elsewhere, Tab) close it. */
 let menuOpen = null;    // The button of the open menu
 let menuKept = false;   // The rows of an open menu are being redrawn: the focus they lose does not close it.
 let menuPoint = null;   // Where the open menu was opened by a right click (placeMenu())
@@ -174,11 +227,11 @@ function showMenu(button, open, flush = true) {
   if (open) { menuOpen = button; placeMenu(); }
   else if (menuOpen === button) { menuOpen = menuPoint = null; if (flush) flushList(); }
 }
-/* Put the open floating menu at its button: its right edge at the button's, below it (or above it, where below is short of room and above has more), and inside the window.
+/* Put the open placed menu (.placed) at its button: its right edge at the button's, below it (or above it, where below is short of room and above has more), and inside the window.
    One opened by a right click (menuPoint) has its top left corner at the pointer instead. */
 function placeMenu() {
   const box = menuOpen && menuOf(menuOpen);
-  if (!box || !box.classList.contains("float")) return;
+  if (!box || !box.classList.contains("placed")) return;
   const p = menuPoint, at = p ? { left: p.x, right: p.x, top: p.y, bottom: p.y } : menuOpen.getBoundingClientRect();
   const gap = cssPx("--s1");
   const w = box.offsetWidth, h = box.offsetHeight, below = innerHeight - at.bottom;
@@ -209,23 +262,50 @@ function bindMenu(button) {
   for (const el of [button, box]) el.addEventListener("focusout", (e) => { if (focusLeaves(e, button)) showMenu(button, false); });
 }
 
-/* The confirmation dialog. Resolves to true or false by the button pressed. Closing it puts the focus back where it was: a row of the list, made again meanwhile, is found by its session. */
+/* ---------- Dialogs ---------- */
+/* The dialogs open over one another, the last opened on top. Only the top one takes the keyboard: what is under it is inert, Tab goes round inside it, and Escape backs out of it (cancel).
+   Closing a dialog puts the focus back where it was when it opened: if that is gone, on the row of the list it was in (made again meanwhile, found by its session), or else on fallback (an id). */
+const dialogs = [];  // The open dialogs, in the order opened
+function layDialogs() {
+  const top = dialogs.at(-1)?.modal;
+  for (const el of [$("appShell"), $("keyView"), ...dialogs.map((d) => d.modal)]) el.inert = !!top && el !== top;
+}
+function openDialog(modal, to, { cancel, fallback } = {}) {
+  const back = document.activeElement;
+  dialogs.push({ modal, back, place: listFocus(back), cancel, fallback });
+  $("appToast").before(modal);  // The last in the document is drawn on top.
+  modal.hidden = false;
+  layDialogs();
+  to.focus();
+}
+function closeDialog(modal) {
+  const i = dialogs.findIndex((d) => d.modal === modal);
+  if (i < 0) return;
+  const [d] = dialogs.splice(i, 1);
+  modal.hidden = true;
+  layDialogs();
+  [d.back, listPart(d.place), $(d.fallback)].find(usable)?.focus({ preventScroll: true });
+}
+document.addEventListener("keydown", (e) => {
+  const top = dialogs.at(-1)?.modal;
+  if (e.key !== "Tab" || !top) return;
+  const all = [...top.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter((el) => el.tabIndex >= 0 && usable(el));
+  const at = all.indexOf(document.activeElement);
+  const to = e.shiftKey ? (at <= 0 ? all.at(-1) : null) : (at < 0 || at === all.length - 1 ? all[0] : null);
+  if (to) { e.preventDefault(); to.focus(); }
+});
+
+/* The confirmation dialog. Resolves to true or false by the button pressed. */
 /* In every two-way choice the side that backs out is a plain button and the side that goes ahead is gold (the primary action there). */
 function ask({ title, body, ok, cancel = "やめる" }) {
-  const back = document.activeElement, place = listFocus(back);
   $("askHead").textContent = title; $("askBody").textContent = body;
   $("askOk").textContent = ok; $("askCancel").textContent = cancel;
   $("askOk").disabled = false;
-  $("askModal").hidden = false;
-  $("askCancel").focus();
   return new Promise((resolve) => {
-    const done = (v) => {
-      $("askModal").hidden = true; $("askOk").onclick = $("askCancel").onclick = null;
-      (back?.isConnected ? back : listPart(place))?.focus({ preventScroll: true });
-      resolve(v);
-    };
+    const done = (v) => { $("askOk").onclick = $("askCancel").onclick = null; closeDialog($("askModal")); resolve(v); };
     $("askOk").onclick = () => done(true);
     $("askCancel").onclick = () => done(false);
+    openDialog($("askModal"), $("askCancel"), { cancel: () => done(false) });
   });
 }
 
@@ -249,15 +329,15 @@ function flushList() {
 }
 /* Where the focus is in the list, so that it can be found again when the rows are made again: the row's session, and its "…" (if the focus is there or in its menu) or its button. */
 function listFocus(el) {
-  const row = el?.closest?.("#list .entry");
+  const row = el?.closest?.("#sessionList .entry");
   return row && { id: row.dataset.id, part: el.closest(".more, #itemMenu") ? ".more" : ".item" };
 }
-const listPart = (place) => place?.id && $("list").querySelector(`.entry[data-id="${place.id}"] ${place.part}`);
+const listPart = (place) => place?.id && $("sessionList").querySelector(`.entry[data-id="${place.id}"] ${place.part}`);
 function renderList() {
   if (renaming || menuOpen?.classList.contains("more")) { listOwed = true; return; }
   listOwed = false;
-  const q = fold($("search").value.trim());
-  const box = $("list");
+  const q = fold($("searchInput").value.trim());
+  const box = $("sessionList");
   // The focus stays on the row that had it, though the rows are made again.
   const focused = listFocus(document.activeElement);
   box.after(itemMenu);  // Out of the row that held it last, before the rows go.
@@ -346,7 +426,7 @@ function startRename(s, row) {
       // The list may have been loaded again meanwhile: the title goes into the session it holds now, too.
       for (const held of new Set([s, sessions.find((x) => x.id === s.id)])) if (held) held.title = title;
       row.querySelector(".item .title span").textContent = row.querySelector(".item").title = title || UNTITLED;
-      if (current?.id === s.id) { current.title = title; $("title").value = $("title").title = title; }
+      if (current?.id === s.id) { current.title = title; $("sessionTitle").value = $("sessionTitle").title = title; }
       addSave(api("PATCH", `/api/sessions/${s.id}`, { title }).then(() => {}, (e) => { fail(e); listOwed = true; loadList().catch(() => {}); }));
     }
     flushList();
@@ -363,9 +443,9 @@ function showRecordingNew() {
 }
 /* The search looks in titles and utterances. Titles are filtered on the spot; utterances are searched by the server and added when the answer arrives. */
 let searchSeq = 0;
-$("search").addEventListener("input", async () => {
-  const q = $("search").value.trim(), seq = ++searchSeq;
-  $("searchClear").hidden = !$("search").value;
+$("searchInput").addEventListener("input", async () => {
+  const q = $("searchInput").value.trim(), seq = ++searchSeq;
+  $("searchClear").hidden = !$("searchInput").value;
   hits = {};  // The hits of the previous term do not apply to this one.
   renderList(); markFound();
   if (!q) return;
@@ -376,16 +456,16 @@ $("search").addEventListener("input", async () => {
     renderList();
   } catch (e) { /* The list is already filtered by title. */ }
 });
-function clearSearch() { $("search").value = ""; $("search").dispatchEvent(new Event("input")); }
-$("searchClear").addEventListener("click", () => { clearSearch(); $("search").focus(); });
-$("search").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") $("list").querySelector(".item")?.click();
-  if (e.key === "Escape" && $("search").value) clearSearch();
+function clearSearch() { $("searchInput").value = ""; $("searchInput").dispatchEvent(new Event("input")); }
+$("searchClear").addEventListener("click", () => { clearSearch(); $("searchInput").focus(); });
+$("searchInput").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("sessionList").querySelector(".item")?.click();
+  if (e.key === "Escape" && $("searchInput").value) clearSearch();
 });
 /* Mark the search term in the open transcript (the text is left untouched; only ranges are highlighted). */
 function markFound() {
   if (!CSS.highlights) return;
-  const q = fold($("search").value.trim()), ranges = [];
+  const q = fold($("searchInput").value.trim()), ranges = [];
   if (q) for (const el of document.querySelectorAll("#transcriptRows .text")) {
     const node = el.firstChild;
     if (!node || node.nodeType !== Node.TEXT_NODE) continue;
@@ -409,30 +489,43 @@ function showNew() {
   leaveSession("newView");
   fillDevices(); refreshDevices();
   $("liveOn").checked = config.settings.live; $("liveOff").checked = !config.settings.live;
+  showSegmentSeconds();
   showNewStreams();
   showNewMute();
-  $("recordingStart").disabled = !!live;
+  showStartable();
   $("newTitle").focus();
 }
-$("recordingNew").addEventListener("click", () => (live ? openSession(live.session) : showNew()));
+$("recordingNew").addEventListener("click", async () => {
+  if (!live) return showNew();
+  await openSession(live.session);
+  land("recordingPause");  // The button rests while its session is on screen.
+});
 
 let devicesShown = "";  // The device list the two selects were filled from
+/* While Windows' audio service does not answer (unavailable), the menus hold the last list read, if any, and a note under the rows says so until it answers. The first choice names the default device, once it is known. */
 function fillDevices() {
   const { settings } = config;
+  const list = devices || { mics: [], speakers: [], default_mic: null, default_speaker: null };
   const fill = (sel, items, chosen, fallback) => {
-    sel.innerHTML = `<option value="">Windows の既定（${esc(items.find((d) => d.id === fallback)?.name || "なし")}）</option>`
+    const name = items.find((d) => d.id === fallback)?.name;
+    const first = !devices || (list.unavailable && !name) ? "Windows の既定" : `Windows の既定（${esc(name || "なし")}）`;
+    sel.innerHTML = `<option value="">${first}</option>`
       + items.map((d) => `<option value="${esc(d.id)}">${esc(d.name)}</option>`).join("");
     sel.value = items.some((d) => d.id === chosen) ? chosen : "";
   };
-  fill($("micSelect"), devices.mics, settings.mic, devices.default_mic);
-  fill($("speakerSelect"), devices.speakers, settings.speaker, devices.default_speaker);
-  $("echoCheck").setAttribute("aria-checked", switchShown("echo_removal"));
+  fill($("micSelect"), list.mics, settings.mic, list.default_mic);
+  fill($("speakerSelect"), list.speakers, settings.speaker, list.default_speaker);
+  $("echoSwitch").setAttribute("aria-checked", switchShown("echo_removal"));
   devicesShown = JSON.stringify(devices);
 }
-/* Ask for the devices again, and refill the selects if they changed (not while one of them has focus: it may be open). */
+/* Ask for the devices again, and refill the selects if they changed (not while one of them has focus: it may be open). Not while the last request is unanswered. */
+let devicesAsked = false;
 async function refreshDevices() {
-  try { devices = await api("GET", "/api/devices"); } catch (e) { return; }
-  if (JSON.stringify(devices) !== devicesShown && !document.activeElement?.matches("#micSelect, #speakerSelect")) fillDevices();
+  if (devicesAsked) return;
+  devicesAsked = true;
+  try { devices = await api("GET", "/api/devices"); } catch (e) { return; } finally { devicesAsked = false; }
+  $("devicesWarning").hidden = !devices.unavailable;
+  if (JSON.stringify(devices) !== devicesShown && !$("newView").hidden && !document.activeElement?.matches("#micSelect, #speakerSelect")) fillDevices();
 }
 for (const id of ["micSelect", "speakerSelect"]) $(id).addEventListener("blur", refreshDevices);
 /* A switch of a setting shows its new state at once, and saves it. What is asked and not saved yet stands over the setting wherever the switch is drawn again (a poll redraws it), until every request of that setting is answered; then the switch shows what was saved, so a save that failed puts it back. */
@@ -448,10 +541,38 @@ async function flipSwitch(id, key) {
   b.setAttribute("aria-checked", config.settings[key]);
   showNewStreams();  // A stream's switch also shows off while its model is out of quota.
 }
-$("echoCheck").addEventListener("click", () => flipSwitch("echoCheck", "echo_removal"));
+$("echoSwitch").addEventListener("click", () => flipSwitch("echoSwitch", "echo_removal"));
 $("micSelect").addEventListener("change", () => saveSettings({ mic: $("micSelect").value || null }));
 $("speakerSelect").addEventListener("change", () => saveSettings({ speaker: $("speakerSelect").value || null }));
-for (const id of ["liveOn", "liveOff"]) $(id).addEventListener("change", () => saveSettings({ live: $("liveOn").checked }));
+for (const id of ["liveOn", "liveOff"]) $(id).addEventListener("change", () => { showSegmentSeconds(); saveSettings({ live: $("liveOn").checked }); });
+/* While the transcript is made as the recording goes, the recording is sent in segments of this length: chosen from a menu after the "？" of that choice, and shown only while that is the choice. The last one chosen is the next recording's too. A length written into settings.json that is none of these stands as a row of its own, until another is chosen. */
+const SEGMENT_CHOICES = [30, 60, 120, 180];  // Seconds
+const segmentLabel = (seconds) => (seconds % 60 ? `${seconds} 秒ごと` : `${seconds / 60} 分ごと`);
+function showSegmentSeconds() {
+  const button = $("segmentSeconds"), menu = menuOf(button), now = config.settings.segment_seconds;
+  button.hidden = !$("liveOn").checked;
+  if (button.hidden && menuOpen === button) showMenu(button, false);
+  button.firstElementChild.textContent = segmentLabel(now);
+  button.setAttribute("aria-label", `区間の長さ：${segmentLabel(now)}`);
+  const choices = [...new Set([...SEGMENT_CHOICES, now])].sort((a, b) => a - b);
+  if (menu.dataset.choices !== String(choices)) {
+    menu.dataset.choices = choices;
+    menu.innerHTML = choices.map((c) => `<button role="menuitemradio" data-seconds="${c}">${icon("check")}<span>${segmentLabel(c)}</span></button>`).join("");
+  }
+  for (const row of menu.children) row.setAttribute("aria-checked", +row.dataset.seconds === now);
+}
+bindMenu($("segmentSeconds"));
+$("segmentSecondsMenu").addEventListener("click", async (e) => {
+  const row = e.target.closest("button");
+  if (!row) return;
+  $("segmentSeconds").focus(); showMenu($("segmentSeconds"), false);
+  // Shown at once; a save that failed puts the old one back.
+  const held = config.settings, was = held.segment_seconds;
+  held.segment_seconds = +row.dataset.seconds; showSegmentSeconds();
+  await saveSettings({ segment_seconds: +row.dataset.seconds });
+  if (config.settings === held) held.segment_seconds = was;
+  showSegmentSeconds();
+});
 /* Each request waits for the one before it, so the answers (the whole settings) arrive in the order asked, and the last one holds. */
 let settingsSent = Promise.resolve();
 function saveSettings(changes) {
@@ -461,28 +582,28 @@ function saveSettings(changes) {
 /* ---------- Theme ---------- */
 /* A theme is a ground and a metal, worn by the screen and the icon together. Each choice in the settings is the icon in its theme; the name of the one pointed at, or else of the one worn, stands by the heading. */
 function buildThemes() {
-  $("themes").innerHTML = config.themes.map((t) =>
-    `<button type="button" class="theme" data-theme="${t.id}" aria-label="${esc(t.name)}"><img src="icon.svg?theme=${t.id}" alt=""></button>`).join("");
+  $("themeSwatches").innerHTML = config.themes.map((t) =>
+    `<button class="swatch" data-theme="${t.id}" aria-label="${esc(t.name)}"><img src="icon.svg?theme=${t.id}" alt=""></button>`).join("");
 }
-const themeName = (id) => { $("themeName").textContent = config.themes.find((t) => t.id === id).name; };
+const showThemeName = (id) => { $("themeName").textContent = config.themes.find((t) => t.id === id).name; };
 function showTheme(id) {
   document.documentElement.dataset.theme = id;
   for (const img of document.querySelectorAll(".brand img")) img.src = `icon.svg?theme=${id}`;
   document.querySelector('link[rel="icon"]').href = `icon.svg?theme=${id}`;
-  for (const b of $("themes").children) b.setAttribute("aria-pressed", b.dataset.theme === id);
-  themeName(id);
+  for (const b of $("themeSwatches").children) b.setAttribute("aria-pressed", b.dataset.theme === id);
+  showThemeName(id);
 }
 let themeAsked = 0;  // Count of the choices made, so that only the answer to the last one is shown
-$("themes").addEventListener("click", async (e) => {
-  const b = e.target.closest(".theme");
+$("themeSwatches").addEventListener("click", async (e) => {
+  const b = e.target.closest(".swatch");
   if (!b) return;
   const asked = ++themeAsked;
   showTheme(b.dataset.theme);  // At once; the title bar and the window's icon follow when the server has it.
   await saveSettings({ theme: b.dataset.theme });
   if (asked === themeAsked) showTheme(config.settings.theme);  // The one saved (the old one, if saving failed)
 });
-for (const type of ["mouseover", "focusin"]) $("themes").addEventListener(type, (e) => { const b = e.target.closest(".theme"); if (b) themeName(b.dataset.theme); });
-for (const type of ["mouseleave", "focusout"]) $("themes").addEventListener(type, () => themeName(config.settings.theme));
+for (const type of ["mouseover", "focusin"]) $("themeSwatches").addEventListener(type, (e) => { const b = e.target.closest(".swatch"); if (b) showThemeName(b.dataset.theme); });
+for (const type of ["mouseleave", "focusout"]) $("themeSwatches").addEventListener(type, () => showThemeName(config.settings.theme));
 
 /* ---------- Model ---------- */
 /* The two fields (new recording, session) show the one setting, as the name of the model in effect: the chosen one, or the one that stands in for it while it is out of quota. Their menus list every model. One out of quota cannot be chosen, and tells why when hovered or focused. */
@@ -550,12 +671,12 @@ function showMute(button, muted) {
   button.setAttribute("aria-label", button.title);
 }
 const newMute = { me: false, other: false };
-function showNewMute() { for (const b of [$("newMuteMe"), $("newMuteOther")]) showMute(b, newMute[b.dataset.track]); }
-for (const b of [$("newMuteMe"), $("newMuteOther")]) b.addEventListener("click", () => { newMute[b.dataset.track] = !newMute[b.dataset.track]; showNewMute(); });
+function showNewMute() { for (const b of [$("newMeMute"), $("newOtherMute")]) showMute(b, newMute[b.dataset.track]); }
+for (const b of [$("newMeMute"), $("newOtherMute")]) b.addEventListener("click", () => { newMute[b.dataset.track] = !newMute[b.dataset.track]; showNewMute(); });
 const muteAsked = {};  // Mutes asked of the server and not answered yet. Until then they stand over what a poll says.
 const muteOpen = { me: 0, other: 0 };  // How many mute requests of each track are unanswered: the last one asked stands until all are answered.
 const muteSent = { me: Promise.resolve(), other: Promise.resolve() };  // The last mute request of each track. The next waits for it, so the server ends with the last one asked.
-for (const b of [$("muteMe"), $("muteOther")]) b.addEventListener("click", async () => {
+for (const b of [$("meMute"), $("otherMute")]) b.addEventListener("click", async () => {
   const track = b.dataset.track, muted = !live.muted[track];
   muteAsked[track] = live.muted[track] = muted; renderRecordingBar();
   muteOpen[track]++;
@@ -569,8 +690,8 @@ for (const b of [$("muteMe"), $("muteOther")]) b.addEventListener("click", async
 /* Each track not muted can also be streamed as it is recorded: to the real-time model, whose words appear in the transcript as they are spoken, and to the live translation model, whose translation appears in the translation tab. Each is turned on or off for the next recording (new-recording view) and at any moment while recording (the recording bar); both save the setting. While its model is out of its free quota, it cannot be turned on: its switch stays, dimmed, and tells why beside itself. */
 const NO_STREAM = { on: false, status: {}, interim: {}, notice: null };
 const STREAMS = {
-  realtime: { button: "realtime", newButton: "newRealtime", path: "/api/recording/realtime", setting: "realtime", model: () => config.realtime_model, what: "文字起こし" },
-  translation: { button: "liveTranslate", newButton: "newLiveTranslate", path: "/api/recording/live-translate", setting: "live_translate", model: () => config.live_translate_model, what: "翻訳" },
+  realtime: { button: "realtimeSwitch", newButton: "newRealtimeSwitch", path: "/api/recording/realtime", setting: "realtime", model: () => config.realtime_model, what: "文字起こし" },
+  translation: { button: "liveTranslateSwitch", newButton: "newLiveTranslateSwitch", path: "/api/recording/live-translate", setting: "live_translate", model: () => config.live_translate_model, what: "翻訳" },
 };
 /* Why a stream cannot be turned on now (HTML), or "" when it can: short, as it stands beside the switch, and worded as the same state is in the settings. */
 function streamBlocked(kind) {
@@ -580,6 +701,7 @@ function streamBlocked(kind) {
 /* A switch that cannot be turned on stays in view, dimmed, and tells why in the small words on its left (which describe it). An empty reason enables it. */
 function setReason(button, reason) {
   const note = $(button.getAttribute("aria-describedby"));
+  if (reason) leave(button);
   button.disabled = !!reason;
   if (note.innerHTML !== reason) note.innerHTML = reason;
   note.hidden = !reason;
@@ -658,7 +780,7 @@ for (const id of ["newLiveLanguage", "liveLanguage"]) {
 
 /* The words each track is in the middle of (not final yet) follow the last utterance, faint: in the transcript, the words being spoken; in the translation, the words being translated. They change twice a second, so only their rows are redrawn, without motion. */
 const TRACK_OF = { [ME]: "me", [OTHER]: "other" }, SPEAKER_OF = { me: ME, other: OTHER };
-const INTERIMS = [{ box: "interim", pane: "transcriptPane", kind: "realtime" }, { box: "translationInterim", pane: "translationPane", kind: "translation" }];
+const INTERIMS = [{ box: "transcriptInterim", pane: "transcriptPane", kind: "realtime" }, { box: "translationInterim", pane: "translationPane", kind: "translation" }];
 let interimRefresh = null;  // The session asked again when the words of a track ended: they have become an utterance.
 function showInterim(settled = false) {
   for (const { box: id, pane: paneId, kind } of INTERIMS) {
@@ -703,9 +825,12 @@ async function toldOfSending() {
   if (ok) await saveSettings({ send_notice_seen: true });
   return ok;
 }
+/* "録音を開始" cannot be pressed while a recording goes on or is being started (only for a moment: no reason is told). */
+let startSending = false;
+function showStartable() { $("recordingStart").disabled = !!live || starting || startSending; }
 $("recordingStart").addEventListener("click", async () => {
   if (!(await toldOfSending())) return;
-  $("recordingStart").disabled = true;
+  startSending = true; showStartable();
   try {
     const s = await api("POST", "/api/recording/start", { title: $("newTitle").value, memo: $("newMemo").value, muted: newMute });
     $("newTitle").value = ""; $("newMemo").value = "";
@@ -713,7 +838,9 @@ $("recordingStart").addEventListener("click", async () => {
     await pollState();
     await loadList();
     await openSession(s.id);
-  } catch (e) { fail(e); $("recordingStart").disabled = false; }
+    land("recordingPause");
+  } catch (e) { fail(e); }
+  finally { startSending = false; showStartable(); }
 });
 $("recordingPause").addEventListener("click", () => api("POST", live && live.paused ? "/api/recording/resume" : "/api/recording/pause").then(pollState).catch(fail));
 $("recordingStop").addEventListener("click", async () => {
@@ -721,11 +848,19 @@ $("recordingStop").addEventListener("click", async () => {
   // A stop that fails has still ended the session, so the screen is brought up to date either way.
   const redraw = async () => { await pollState(); await loadList(); await refreshSession(true); };
   try { await api("POST", "/api/recording/stop"); await redraw(); toast("録音を保存しました"); }
-  catch (e) { fail(e); redraw().catch(() => {}); }
-  finally { $("recordingStop").disabled = false; }
+  catch (e) { fail(e); await redraw().catch(() => {}); }
+  finally { $("recordingStop").disabled = false; land("playerPlay", "sessionTitle"); }  // The bar has gone, with the button pressed.
 });
 
+/* A menu whose button has gone from view (the bar after the stop, the language while the translation cannot be turned on) is closed. When the bar goes with the focus in it, the focus goes to the player (the stop button sees to that itself, once the session is drawn again). */
 function renderRecordingBar() {
+  const bar = $("recordingBar"), shown = !bar.hidden;
+  drawRecordingBar();
+  if (menuOpen && !menuOpen.checkVisibility()) showMenu(menuOpen, false);
+  if (shown && bar.hidden && !$("recordingStop").disabled) land("playerPlay", "sessionTitle");
+}
+const INPUT_NAMES = { mic: "マイク", speaker: "パソコンの音声" };  // The two inputs, as the warnings name them
+function drawRecordingBar() {
   const mine = live && current && live.session === current.id;
   $("recordingBar").hidden = !mine;
   if (!mine) { $("recordingWarning").hidden = true; return; }
@@ -740,26 +875,26 @@ function renderRecordingBar() {
   }
   showRecordingProgress();
   showInterim();
-  showMute($("muteMe"), live.muted.me);
-  showMute($("muteOther"), live.muted.other);
+  showMute($("meMute"), live.muted.me);
+  showMute($("otherMute"), live.muted.other);
   showStream("realtime");
   showStream("translation");
   showTranslationProgress();
   showLanguage($("liveLanguage"), liveInto());
   const level = (v, muted) => `scaleX(${live.paused || muted ? 0 : Math.min(1, Math.sqrt(v) * 2.6)})`;
-  $("levelMe").style.transform = level(live.levels.me, live.muted.me);
-  $("levelOther").style.transform = level(live.levels.other, live.muted.other);
-  // Each input records, waits for its device to answer, or has stopped (errors).
-  const errs = live.levels.errors, waits = live.levels.waiting;
-  const waiting = (k) => waits[k] && !errs[k];
-  let warn = "";
-  // Why an input stopped (the exception text) is in app.log. The UI says what happened and what is still being recorded.
-  if ((errs.mic || waits.mic) && (errs.speaker || waits.speaker) && (waiting("mic") || waiting("speaker"))) warn = "録音がまだ始まっていません。Windows の音声のデバイスの応答を待っています";
-  else if (errs.mic && errs.speaker) warn = "録音できなくなりました。マイクとパソコンの音声のどちらも使えません";
-  else if (waiting("mic")) warn = "マイクからまだ録音できていません。デバイスの応答を待つ間、相手の声だけを<span class=\"nowrap\">録っています</span>";
-  else if (waiting("speaker")) warn = "パソコンの音声をまだ録音できていません。デバイスの応答を待つ間、自分の声だけを<span class=\"nowrap\">録っています</span>";
-  else if (errs.mic) warn = "マイクから録音できなくなりました。相手の声だけを録り続けています";
-  else if (errs.speaker) warn = "パソコンの音声を録音できなくなりました。自分の声だけを録り続けています";
+  $("meLevel").style.transform = level(live.levels.me, live.muted.me);
+  $("otherLevel").style.transform = level(live.levels.other, live.muted.other);
+  // Each input records, waits for its device to hand over audio (waiting), or has been lost and is being opened again (errors). My microphone may also give nothing but exact silence (silent).
+  // Why is in app.log. The UI says what happens and, unless the other track is muted, that the other track goes on being recorded.
+  const { errors: errs, waiting: waits, silent = {} } = live.levels;
+  const bad = (k) => errs[k] || waits[k];
+  const kept = (k) => (k === "mic" ? !live.muted.other && "相手" : !live.muted.me && "自分");  // The voice still recorded while input k gives nothing
+  const only = (k, lead) => `${lead}${kept(k)}の声だけを<span class="nowrap">録っています</span>`;
+  let warn = "", k;
+  if ((bad("mic") || silent.mic) && bad("speaker")) warn = "マイクとパソコンの音声のどちらからも録音できていません。使えるようになるのを<span class=\"nowrap\">待っています</span>";
+  else if ((k = errs.mic ? "mic" : errs.speaker && "speaker")) warn = `${INPUT_NAMES[k]}を使えません。` + (kept(k) ? only(k, "使えるようになるまで、") : "使えるようになるのを待っています");
+  else if ((k = waits.mic ? "mic" : waits.speaker && "speaker")) warn = `${INPUT_NAMES[k]}の応答を待っています` + (kept(k) ? only(k, "。その間、") : "");
+  else if (silent.mic) warn = "マイクから無音しか届いていません" + (kept("mic") ? only("mic", "。") : "");
   else if (!live.muted.other && heard.seconds > 45 && heard.peak < 0.002) warn = `相手の声がまだ届いていません。通話の音が「${esc(live.devices.speaker)}」から出ているか<span class="nowrap">確かめてください</span>`;
   const box = $("recordingWarning"), appeared = box.hidden && !!warn;
   box.innerHTML = warn && `<p>${warn}</p>`; box.hidden = !warn;
@@ -785,10 +920,10 @@ async function openSession(id, at = null) {
   show("sessionView"); renderList();
   if (at !== null) selectTab("transcript");
   moveTabLine(false);
-  $("title").value = $("title").title = current.title; $("memo").value = current.memo;
-  const audio = $("audio");
+  $("sessionTitle").value = $("sessionTitle").title = current.title; $("sessionMemo").value = current.memo;
+  const audio = $("playerAudio");
   const hasAudio = current.status === "done" && current.duration > 0;
-  $("player").hidden = !hasAudio;
+  $("playerBar").hidden = !hasAudio;
   // The query only makes the address new when the recording has grown (the server does not read it).
   releaseAudio();
   if (hasAudio) audio.src = `/api/sessions/${id}/audio?length=${current.duration}`;
@@ -811,7 +946,7 @@ async function refreshSession(force) {
     const retitled = s.title !== current.title;
     current = s;
     if (wasRecording && s.status === "done") return openSession(s.id);
-    if (retitled && document.activeElement !== $("title")) { $("title").value = $("title").title = s.title; loadList(); }  // The summary gave the session a title.
+    if (retitled && document.activeElement !== $("sessionTitle")) { $("sessionTitle").value = $("sessionTitle").title = s.title; loadList(); }  // The summary gave the session a title.
     redrawSession();
   } catch (e) { /* Deleted, for example. The next list refresh reflects it. */ }
 }
@@ -819,30 +954,34 @@ async function refreshSession(force) {
 /* Redraw the session, unless an utterance is being edited: its text and caret would be lost. The redraw is then made when the editing ends. */
 /* (Focus merely left on a pressed button does not hold a redraw back.) */
 let redrawOwed = false;
+const editing = () => !!document.activeElement?.matches("#transcriptRows .text");
 function redrawSession() {
-  if (document.activeElement?.matches("#transcriptRows .text")) redrawOwed = true;
+  if (editing()) redrawOwed = true;
   else renderSession(false);
 }
 
 let translationToEnd = false;  // Set by renderSession(), used by selectTab()
-function renderSession(scrollTop) {
+/* opened: the session has just been opened, so its transcript is shown from its start (from its end while it is recorded). */
+function renderSession(opened) {
   const s = current;
   const recording = s.status === "recording";
   // Progress and failures of the transcription are told by rows inside the transcript pane.
-  $("meta").innerHTML = `<span>${dateLabel(s.created_at)}</span>` + (recording ? "" : `<span>${durationLabel(s.duration)}</span>`);
-  $("sessionDelete").hidden = recording;
+  $("sessionMeta").innerHTML = `<span>${dateLabel(s.created_at)}</span>` + (recording ? "" : `<span>${durationLabel(s.duration)}</span>`);
   renderRecordingBar();
-  renderTranscript(scrollTop);
+  renderTranscript(opened);
   renderTranslation();
   renderSummary();
   // A pane is laid out only once shown: the translation of a session opened while it is recorded starts at its end when its tab is first chosen, as the transcript does.
-  if (scrollTop) translationToEnd = s.status === "recording";
+  if (opened) translationToEnd = s.status === "recording";
 }
 
 /* The utterances drawn last time. Only newly arrived ones get the entrance animation, but not those transcribed in real time: their words were on screen already, as they were spoken. */
 let shownUtterances = { session: null, ids: new Set() };
-let transcribing = { session: null, busy: false };  // Whether an ended recording was being transcribed at the last draw
-function renderTranscript(scrollTop) {
+let transcriptWas = { session: null, busy: false };  // Whether an ended recording was being transcribed at the last draw
+function renderTranscript(opened) {
+  keepFocus($("transcriptPane"), () => drawTranscript(opened), ["transcriptCancel", "transcriptRedo", "transcriptCopy"]);
+}
+function drawTranscript(opened) {
   const pane = $("transcriptPane"), box = $("transcriptRows");
   redrawOwed = false;
   const known = shownUtterances.session === current.id ? shownUtterances.ids : null;
@@ -868,19 +1007,24 @@ function renderTranscript(scrollTop) {
     const u = it.u, el = document.createElement("div");
     // Words transcribed in real time that a segment has not replaced yet are a step fainter than the transcript.
     el.className = "utterance" + (u.quick && u.segment === null ? " quick" : "") + (prev === u.speaker ? " continued" : "") + (known && !known.has(u.id) && !u.quick ? " arrive" : "");
-    el.dataset.start = u.start;
+    el.dataset.start = u.start; el.dataset.key = `u${u.id}`;
     el.innerHTML = `<button class="time" title="ここから再生">${clock(u.start)}</button>`
       + `<button class="speaker ${u.speaker === ME ? "me" : "other"}" title="話者を入れ替え">${u.speaker}</button>`
       + `<div class="text" contenteditable="plaintext-only" spellcheck="false"></div>`;
-    const tx = el.querySelector(".text"); tx.textContent = u.text;
+    const tx = el.querySelector(".text"), speaker = el.querySelector(".speaker"); tx.textContent = u.text;
     el.querySelector(".time").addEventListener("click", () => seek(u.start));
-    el.querySelector(".speaker").addEventListener("click", () => addSave(editUtterance({ id: u.id, speaker: u.speaker === ME ? OTHER : ME })));
-    tx.addEventListener("blur", (e) => {
+    speaker.addEventListener("click", () => addSave(editUtterance({ id: u.id, speaker: u.speaker === ME ? OTHER : ME })));
+    tx.addEventListener("blur", () => {
       const v = tx.textContent.trim();
       if (v !== u.text) addSave(editUtterance({ id: u.id, text: v }));
-      else if (redrawOwed && !e.relatedTarget?.matches("#transcriptRows .text")) renderSession(false);
+      // The redraw owed is made once the focus has landed (in another utterance, or on this one's speaker), so that it is kept through the redraw.
+      else if (redrawOwed) setTimeout(() => { if (redrawOwed && !editing()) renderSession(false); });
     });
-    tx.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); tx.blur(); } if (e.key === "Escape") { tx.textContent = u.text; tx.blur(); } });
+    // Enter and Escape end the editing (Escape puts the words back) and leave the focus in the row, on its speaker.
+    tx.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); speaker.focus(); }
+      if (e.key === "Escape") { tx.textContent = u.text; speaker.focus(); }
+    });
     box.appendChild(el);
     prev = u.speaker;
   }
@@ -894,16 +1038,16 @@ function renderTranscript(scrollTop) {
   const models = current.segments.map((seg) => seg.model).filter(Boolean);
   $("transcriptMade").innerHTML = current.transcribed_at && !current.pending ? madeLabel(current.transcribed_at, models) : "";
   // The transcript of an ended recording has just become complete (not called off, nothing failed).
-  const completed = transcribing.session === current.id && transcribing.busy && !busy && !current.segments.some((seg) => seg.status === "error" || seg.status === "stopped");
-  transcribing = { session: current.id, busy };
+  const completed = transcriptWas.session === current.id && transcriptWas.busy && !busy && !current.segments.some((seg) => seg.status === "error" || seg.status === "stopped");
+  transcriptWas = { session: current.id, busy };
   const rec = live && live.session === current.id;
   // The words being spoken follow the last utterance (showInterim()).
-  if (rec) box.insertAdjacentHTML("beforeend", `<div id="interim" data-after="${esc(prev || "")}"></div>`);
+  if (rec) box.insertAdjacentHTML("beforeend", `<div id="transcriptInterim" data-after="${esc(prev || "")}"></div>`);
   const progress = progressRow(rec);
   if (progress) box.appendChild(progress);
   if (rec) { showRecordingProgress(); showInterim(); }
   if (!box.children.length) box.innerHTML = `<p class="empty">発話がありません</p>`;
-  if (scrollTop) pane.scrollTop = rec ? pane.scrollHeight : 0;
+  if (opened) pane.scrollTop = rec ? pane.scrollHeight : 0;
   else if (nearBottom) pane.scrollTop = completed ? 0 : pane.scrollHeight;  // A pane that followed the arriving rows shows the complete transcript from its start, with the buttons above it.
   markFound();
 }
@@ -916,9 +1060,10 @@ function renderVersions(busy) {
   const held = current.can_move && !busy ? "" : current.fixing_names ? "固有名詞を直している途中です" : "文字起こしの途中です";
   setStep($("versionPrev"), held || (at === 0 ? "これより前の版はありません" : ""));
   setStep($("versionNext"), held || (at === n - 1 ? "これが最新の版です" : ""));
-  $("versionAt").textContent = `${at + 1} / ${n} 版`;
+  setStep($("versionDelete"), held);
+  $("versionPosition").textContent = `${at + 1} / ${n} 版`;
 }
-/* An arrow names itself on hover while it can be pressed; a disabled one tells why instead (only one of the two shows). */
+/* An arrow, or the button that deletes the version, names itself on hover while it can be pressed; a disabled one tells why instead (only one of the two shows). */
 function setStep(button, reason) {
   setWhy(button, reason);
   button.title = reason ? "" : button.getAttribute("aria-label");
@@ -945,15 +1090,15 @@ function progressRow(rec) {
   if (current.preparing) text = `${current.redoing ? "作り直し" : "文字起こし"}を準備しています`;
   else if (working.length) {
     const rest = working.length - 1 + queued.length;
-    text = `${range(working[0].start, working[working.length - 1].end)} を文字起こし中${rest ? `（ほかに ${rest} 区間が待機中）` : ""}`;
+    text = `${range(working[0].start, working.at(-1).end)} を文字起こし中${rest ? `（ほかに ${rest} 区間が待機中）` : ""}`;
   } else if (queued.length) {
     spinner = "spinner idle";
-    text = `${range(queued[0].start, queued[queued.length - 1].end)} の文字起こしを待っています${queued.length > 1 ? `（${queued.length} 区間）` : ""}`;
+    text = `${range(queued[0].start, queued.at(-1).end)} の文字起こしを待っています${queued.length > 1 ? `（${queued.length} 区間）` : ""}`;
   } else if (current.fixing_names) text = "固有名詞を直しています";
   else if (rec) {
     // While recording, the row follows the clock (showRecordingProgress()). A recording transcribed afterwards has no segment in the making: the row says when its transcript comes.
     el.id = "recordingProgress";
-    el.dataset.from = current.segments.length ? current.segments[current.segments.length - 1].end : 0;
+    el.dataset.from = current.segments.length ? current.segments.at(-1).end : 0;
     spinner = current.live ? "spinner idle" : "";
   } else return null;
   el.innerHTML = `${spinner && `<span class="${spinner}"></span>`}<span></span>`;
@@ -973,6 +1118,7 @@ function showRecordingProgress() {
 function segmentRow(seg) {
   const el = document.createElement("div");
   const range = `${clock(seg.start)}–${clock(seg.end)}`, many = seg.count > 1 ? `（${seg.count} 区間）` : "";
+  el.dataset.key = `s${seg.start}`;
   if (seg.status === "error") {
     el.className = "segment error";
     el.innerHTML = `<p><b>${range} 失敗</b><span>${esc(seg.error)}</span></p>${withWhy(noModel(), `<button>${icon("redo")}再試行</button>`, true)}`;
@@ -987,7 +1133,7 @@ function segmentRow(seg) {
 /* The proper-noun fix applies to the whole session, so when it was skipped, the row that says why and offers to redo just the fix goes at the top of the utterances. */
 function namesRow() {
   const el = document.createElement("div");
-  el.className = "segment error";
+  el.className = "segment error"; el.dataset.key = "names";
   el.innerHTML = `<p><b>固有名詞を直せませんでした</b><span>${esc(current.names_error)}</span></p>${withWhy(current.pending ? "文字起こしの途中です" : noModel(true), `<button>${icon("redo")}再試行</button>`, true)}`;
   el.querySelector("button").addEventListener("click", async () => {
     const s = current, error = s.names_error;
@@ -1021,6 +1167,10 @@ function saveOnChange(key, el) {
     addSave(api("PATCH", `/api/sessions/${current.id}`, { [key]: el.value }).then((s) => { if (current && current.id === s.id) { current = s; redrawSession(); } loadList(); }, fail));
   });
 }
+/* Enter saves the title and leaves the focus in it: the browser tells the change on Enter as it does on leaving the field. */
+saveOnChange("title", $("sessionTitle"));
+saveOnChange("memo", $("sessionMemo"));
+$("sessionTitle").addEventListener("change", () => ($("sessionTitle").title = $("sessionTitle").value));
 let redoSent = Promise.resolve();  // The last request for a redo. A stop asked right after it waits for it to reach the server.
 $("transcriptRedo").addEventListener("click", async () => {
   if (!await ask({ title: "文字起こしを作り直しますか", body: "いまのメモを前提に、録音の全体を書き起こし直します。いまの文字起こしは編集ごと版として残り、「←」「→」で戻せます。", ok: "作り直す" })) return;
@@ -1043,22 +1193,32 @@ $("transcriptCancel").addEventListener("click", async () => {
     if (r.restored) $("transcriptPane").scrollTop = 0;  // Another transcript is on screen: show it from its start.
     toast(r.restored ? "作り直しを中止しました。元の版に戻しました" : "文字起こしを中止しました");
   } catch (e) { fail(e); }
-  finally { btn.disabled = false; }
+  finally { btn.disabled = false; land("transcriptRedo", "transcriptCopy"); }
 });
 /* Moving to another version loses nothing (the one left keeps its edits), so it asks no confirmation; the count between the arrows tells where it went. */
 for (const [id, step] of [["versionPrev", -1], ["versionNext", 1]]) $(id).addEventListener("click", async () => {
   const sid = current.id, index = current.version + step;
   try {
     await saving;
-    await api("POST", `/api/sessions/${sid}/version`, { index });
+    await api("POST", `/api/sessions/${sid}/switch-version`, { index });
     await refreshSession(true);
     if (current?.id === sid) $("transcriptPane").scrollTop = 0;  // Another transcript is on screen: show it from its start.
   } catch (e) { fail(e); }
 });
-saveOnChange("title", $("title"));
-saveOnChange("memo", $("memo"));
-$("title").addEventListener("change", () => ($("title").title = $("title").value));
-$("title").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+/* Deleting the version shown takes its words, edits and all, out of the session (and with them the copies of the session kept from older shapes, which hold them): it asks first. The one before it (after it, if it was the first) is shown then, and the focus goes to the arrows, or to the buttons before them once they are gone. */
+$("versionDelete").addEventListener("click", async () => {
+  const sid = current.id, index = current.version;
+  if (!await ask({ title: "この版を削除しますか", body: "この版の文字起こしを、編集した文面ごと削除します。元に戻せません。", ok: "削除する" })) return;
+  try {
+    await saving;
+    await api("POST", `/api/sessions/${sid}/delete-version`, { index });
+    await refreshSession(true);
+    if (current?.id !== sid) return;
+    $("transcriptPane").scrollTop = 0;
+    neighbour("versionDelete")?.focus({ preventScroll: true });
+    toast("版を削除しました");
+  } catch (e) { fail(e); }
+});
 
 /* ---------- Tabs ---------- */
 function selectTab(name) {
@@ -1082,14 +1242,14 @@ addEventListener("resize", () => moveTabLine(false));
 /* The zoom folds away the title, the player and the memo, and the sidebar, so that the text has the whole height. The recording bar stays (the stop is there). Pressing it again, Escape, or leaving the session puts them back. The player is only hidden by the style, so times, Space and the arrows still play. */
 function setZoom(on) {
   document.body.classList.toggle("zoomed", on);
-  const b = $("zoom");
+  const b = $("sessionZoom");
   if (b.getAttribute("aria-pressed") === String(on)) return;
   b.setAttribute("aria-pressed", on);
   b.title = on ? "拡大を戻す（Esc）" : "拡大";
   b.setAttribute("aria-label", on ? "拡大を戻す" : "拡大");
   b.querySelector("svg").outerHTML = icon(on ? "collapse" : "expand");
 }
-$("zoom").addEventListener("click", () => setZoom($("zoom").getAttribute("aria-pressed") !== "true"));
+$("sessionZoom").addEventListener("click", () => setZoom($("sessionZoom").getAttribute("aria-pressed") !== "true"));
 
 /* ---------- Translation ---------- */
 /* The language the next translation is made into: while the session is recorded, the one translated into in real time (one choice, shown by the recording bar, the new-recording view and this menu alike); after, the one picked from the menu, else that of the translation there is, else the other one than the transcript is mostly in.
@@ -1112,7 +1272,8 @@ function mainlyEnglish(utterances) {
 }
 const intoLabel = (code) => `${config.languages[code]}へ`;
 let translationWas = { session: null, translating: false };  // Whether it was being made at the last draw. A finished translation gets the entrance animation.
-function renderTranslation() {
+function renderTranslation() { keepFocus($("translationPane"), drawTranslation, ["translationMake", "translationLanguage"]); }
+function drawTranslation() {
   const s = current, t = s.translation, has = !!t?.utterances.length;
   // A translation being made in real time counts as made from its start: its button is the redo, pressable after the stop.
   const made = has || !!(live && live.session === s.id && live.translation.on);
@@ -1138,10 +1299,10 @@ function renderTranslation() {
   box.className = arrived ? "arrive" : "";
   box.innerHTML = "";
   let prev = null;
-  for (const u of has ? t.utterances : []) {
+  for (const [i, u] of (has ? t.utterances : []).entries()) {
     const el = document.createElement("div");
     el.className = "utterance" + (prev === u.speaker ? " continued" : "");
-    el.dataset.start = u.start;
+    el.dataset.start = u.start; el.dataset.key = `u${i}`;
     el.innerHTML = `<button class="time" title="ここから再生">${clock(u.start)}</button><span class="speaker ${u.speaker === ME ? "me" : "other"}">${u.speaker}</span><div class="text"></div>`;
     el.querySelector(".text").textContent = u.text;
     el.querySelector(".time").addEventListener("click", () => seek(u.start));
@@ -1180,8 +1341,9 @@ $("translationMake").addEventListener("click", async () => {
 
 /* ---------- Summary ---------- */
 let summaryWas = { session: null, summarizing: false };  // Whether it was being made at the last draw. A finished summary gets the entrance animation.
-function renderSummary() {
-  const box = $("summary"), s = current, summary = s.summary;
+function renderSummary() { keepFocus($("summaryBody"), drawSummary); }
+function drawSummary() {
+  const box = $("summaryBody"), s = current, summary = s.summary;
   const arrived = summaryWas.session === s.id && summaryWas.summarizing && !s.summarizing;
   summaryWas = { session: s.id, summarizing: !!s.summarizing };
   if (s.summarizing) {
@@ -1210,7 +1372,7 @@ function markdown(src) {
   const inline = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
   const out = [], indents = []; let para = [];
   const flushPara = () => { if (para.length) { out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = []; } };
-  const closeLists = (indent) => { while (indents.length && indents[indents.length - 1] > indent) { indents.pop(); out.push("</ul>"); } };
+  const closeLists = (indent) => { while (indents.length && indents.at(-1) > indent) { indents.pop(); out.push("</ul>"); } };
   for (const line of src.split(/\r?\n/)) {
     const h = line.match(/^(#{1,4})\s+(.*)$/), li = line.match(/^(\s*)[-*]\s+(.*)$/);
     if (h) { flushPara(); closeLists(-1); const n = Math.min(4, Math.max(2, h[1].length)); out.push(`<h${n}>${inline(h[2])}</h${n}>`); }
@@ -1218,7 +1380,7 @@ function markdown(src) {
       flushPara();
       const indent = li[1].replace(/\t/g, "    ").length;  // Whatever the indent width, a deeper item nests one level.
       closeLists(indent);
-      if (!indents.length || indents[indents.length - 1] < indent) { indents.push(indent); out.push("<ul>"); }
+      if (!indents.length || indents.at(-1) < indent) { indents.push(indent); out.push("<ul>"); }
       out.push(`<li>${inline(li[2])}</li>`);
     }
     else if (!line.trim()) { flushPara(); }
@@ -1234,52 +1396,52 @@ function ensureMono() {
   if (audioCtx) return;
   try {
     audioCtx = new AudioContext();
-    const src = audioCtx.createMediaElementSource($("audio"));
+    const src = audioCtx.createMediaElementSource($("playerAudio"));
     const mono = audioCtx.createGain();
     mono.channelCount = 1; mono.channelCountMode = "explicit"; mono.channelInterpretation = "speakers";
     mono.gain.value = 1.4;
     src.connect(mono).connect(audioCtx.destination);
   } catch (e) { audioCtx = null; }
 }
-$("audio").addEventListener("play", () => { ensureMono(); if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); });
+$("playerAudio").addEventListener("play", () => { ensureMono(); if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); });
 /* Start playing. A failure is told in the app's own words (the browser gives its reason in English). Being interrupted by a pause is not a failure. */
 function play() {
-  $("audio").play().catch((e) => { if (e.name !== "AbortError") toast("再生できませんでした。録音のファイルが見つからないか、読めません", true); });
+  $("playerAudio").play().catch((e) => { if (e.name !== "AbortError") toast("再生できませんでした。録音のファイルが見つからないか、読めません", true); });
 }
 /* Stop playing and let go of the recording. Leaving a session must not leave its sound playing with nothing on screen to stop it. */
 function releaseAudio() {
-  const audio = $("audio");
+  const audio = $("playerAudio");
   audio.pause(); audio.removeAttribute("src"); audio.load();
   showPlaying();  // Unloading drops the pause event.
 }
 function seek(t) {
-  if ($("player").hidden) return;
-  $("audio").currentTime = Math.max(0, t - 0.5); play();
+  if ($("playerBar").hidden) return;
+  $("playerAudio").currentTime = Math.max(0, t - 0.5); play();
 }
 function showPosition(t) {
   const bar = $("playerSeek");
   bar.value = t; bar.style.setProperty("--p", `${Math.min(100, t / bar.max * 100)}%`);
   $("playerNow").textContent = clock(t);
 }
-$("playerPlay").addEventListener("click", () => { if ($("audio").paused) play(); else $("audio").pause(); });
+$("playerPlay").addEventListener("click", () => { if ($("playerAudio").paused) play(); else $("playerAudio").pause(); });
 function showPlaying() {
-  const playing = !$("audio").paused;
-  $("player").classList.toggle("playing", playing);
+  const playing = !$("playerAudio").paused;
+  $("playerBar").classList.toggle("playing", playing);
   $("playerPlay").setAttribute("aria-label", playing ? "一時停止" : "再生");
   $("playerPlay").title = playing ? "一時停止（Space）" : "再生（Space）";
 }
-for (const ev of ["play", "pause"]) $("audio").addEventListener(ev, showPlaying);
-$("playerSeek").addEventListener("input", () => { $("audio").currentTime = +$("playerSeek").value; showPosition(+$("playerSeek").value); });
+for (const ev of ["play", "pause"]) $("playerAudio").addEventListener(ev, showPlaying);
+$("playerSeek").addEventListener("input", () => { $("playerAudio").currentTime = +$("playerSeek").value; showPosition(+$("playerSeek").value); });
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // The PC asks for less motion.
-$("audio").addEventListener("timeupdate", () => {
-  const t = $("audio").currentTime;
+$("playerAudio").addEventListener("timeupdate", () => {
+  const t = $("playerAudio").currentTime;
   showPosition(t);
   // The playing utterance is marked in the transcript and in the translation alike. Only the pane in view scrolls to it.
   for (const rows of ["transcriptRows", "translationRows"]) {
     let hit = null;
     for (const el of document.querySelectorAll(`#${rows} .utterance`)) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
     for (const el of document.querySelectorAll(`#${rows} .utterance.now`)) if (el !== hit) el.classList.remove("now");
-    if (hit && !hit.classList.contains("now")) { hit.classList.add("now"); if (!$("audio").paused && hit.offsetParent) hit.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
+    if (hit && !hit.classList.contains("now")) { hit.classList.add("now"); if (!$("playerAudio").paused && hit.offsetParent) hit.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
   }
 });
 
@@ -1297,25 +1459,22 @@ for (const [button, what, utterances] of [["transcriptCopy", "文字起こし", 
     copyText(utterances().map(form.line).join("\n"), $(button), form.done(what));
   });
 }
-$("sessionReveal").addEventListener("click", () => revealSession(current.id));
-$("sessionDelete").addEventListener("click", () => deleteSession(current.id, current.title));
-/* Open the folder of a session, from its view or from its menu in the list. */
+/* Open the folder of a session, from its menu in the list. */
 function revealSession(id) { api("POST", `/api/sessions/${id}/reveal`).catch(fail); }
-/* Delete a session, from its view or from its menu in the list. */
+/* Delete a session, from its menu in the list. */
 async function deleteSession(id, title) {
   if (!await ask({ title: "この記録を削除しますか", body: `「${title || UNTITLED}」の録音・文字起こし・翻訳・要約をすべて削除します。元に戻せません。`, ok: "削除する" })) return;
   const here = () => current && current.id === id;
   if (here()) releaseAudio();  // Let go of the recording opened for playback before deleting.
   // The row after the one deleted (before it, at the end of the list).
-  const rows = [...$("list").querySelectorAll(".entry")], i = rows.findIndex((r) => r.dataset.id === id);
+  const rows = [...$("sessionList").querySelectorAll(".entry")], i = rows.findIndex((r) => r.dataset.id === id);
   const near = i < 0 ? null : (rows[i + 1] || rows[i - 1])?.dataset.id;
   // If another view was opened while the deletion ran, it is left as it is.
   try { await api("DELETE", `/api/sessions/${id}`); toast("削除しました"); await loadList(); if (here()) showEmpty(); }
   catch (e) { fail(e); await loadList(); if (here()) { if (sessions.some((s) => s.id === id)) openSession(id); else showEmpty(); } }
   // A focus left on the deleted row, or in its view, goes to its row (if the deletion failed), the row next to it, or else above the list.
-  const at = document.activeElement;
-  if (at && at !== document.body && at.checkVisibility()) return;
-  const to = listPart({ id, part: ".item" }) || listPart({ id: near, part: ".item" }) || [$("recordingNew"), $("search")].find((el) => !el.disabled);
+  if (!adrift()) return;
+  const to = listPart({ id, part: ".item" }) || listPart({ id: near, part: ".item" }) || [$("recordingNew"), $("searchInput")].find((el) => !el.disabled);
   to.focus({ preventScroll: true });
 }
 
@@ -1365,7 +1524,7 @@ grip.addEventListener("keydown", (e) => {
 /* ---------- Updating to a new release ---------- */
 /* A new release is offered on its own once, when it is first found (the check runs at startup, in the exe only), and from the settings any time after. The app downloads it, puts it in place of its own exe and starts again. */
 let update = { latest: null, phase: "idle", progress: 0 };  // update in /api/state
-let updateSent = false;  // The request to start the download is not answered yet.
+let updateSending = false;  // The request to start the download is not answered yet.
 function renderUpdate() {
   const u = update, busy = u.phase !== "idle";
   $("updateOpen").hidden = !u.latest;
@@ -1379,25 +1538,22 @@ function renderUpdate() {
   $("updateLater").hidden = busy && u.phase !== "downloading";
   const ok = $("updateOk");
   ok.textContent = u.phase === "downloading" ? `ダウンロード中 ${Math.floor(u.progress * 100)}%` : busy ? "再起動しています" : "更新して再起動";
+  ok.classList.toggle("counting", u.phase === "downloading");
   // While it is under way the button says so in its own words, so it gives no reason for being disabled.
-  const underWay = busy || updateSent;
+  const underWay = busy || updateSending;
   setWhy(ok, live && !underWay ? "録音中は更新できません" : "");
-  if (underWay) ok.disabled = true;
+  if (underWay) { leave(ok); ok.disabled = true; }
 }
 function openUpdate() {
   $("updateModal").hidden = false;
   renderUpdate();
-  $("updateLater").focus();
+  openDialog($("updateModal"), $("updateLater"), { cancel: () => { if (!$("updateLater").hidden) $("updateLater").click(); } });
 }
-function closeUpdate() {
-  $("updateModal").hidden = true;
-  if (!$("settingsModal").hidden) $("updateOpen").focus();
-}
+const closeUpdate = () => closeDialog($("updateModal"));
 /* A release is offered on its own only once, and not over a recording or another dialog. */
 function offerUpdate() {
   const version = update.latest?.version;
-  if ($("shell").hidden || !version || version === config.settings.update_seen || live
-      || !$("askModal").hidden || !$("settingsModal").hidden || !$("updateModal").hidden) return;
+  if ($("appShell").hidden || !version || version === config.settings.update_seen || live || dialogs.length) return;
   config.settings.update_seen = version;  // At once, so that the next poll does not offer it again before the save is answered
   saveSettings({ update_seen: version });
   openUpdate();
@@ -1409,23 +1565,22 @@ $("updateLater").addEventListener("click", async () => {
   renderUpdate();
 });
 $("updateOk").addEventListener("click", async () => {
-  updateSent = true; renderUpdate();
+  updateSending = true; renderUpdate();
   try { update = await api("POST", "/api/update"); if (update.error) toast(update.error, true); } catch (e) { fail(e); }
-  updateSent = false; renderUpdate();
+  updateSending = false; renderUpdate();
 });
 
 /* ---------- Settings ---------- */
 function openSettings() {
-  $("segmentSeconds").value = config.settings.segment_seconds;
   showTheme(config.settings.theme);
   // The rows are laid out at once and the counts filled in when they arrive, so the dialog does not grow after it has appeared.
   // The models to choose count requests; the two streamed to, last, count the minutes of sound sent to them.
   const streamed = [config.realtime_model, config.live_translate_model];
   const usageRows = (count) => [...config.models, ...streamed].map((m) => `<span>${esc(m.name)}</span>${count(m)}`).join("");
-  $("usage").innerHTML = usageRows(() => "<span></span>");
+  $("usageRows").innerHTML = usageRows(() => "<span></span>");
   // The limit is known only once Google has reported it; until then the count stands alone.
   api("GET", "/api/usage").then(({ used, streamed: sent, limits, blocked }) => {
-    $("usage").innerHTML = usageRows((m) => {
+    $("usageRows").innerHTML = usageRows((m) => {
       if (blocked[m.id]) return `<span class="full">上限に到達（${backLabel(blocked[m.id])} に回復）</span>`;
       if (streamed.includes(m)) {
         const seconds = sent[m.id] || 0;
@@ -1435,12 +1590,11 @@ function openSettings() {
       return `<span>${max ? `${count} ／ 上限 ${max} 回` : count}</span>`;
     });
   }).catch(fail);
-  $("sessionsDir").innerHTML = `<bdi>${esc(config.sessions_dir)}</bdi>`; $("sessionsDir").title = config.sessions_dir;
+  $("sessionsFolder").innerHTML = `<bdi>${esc(config.sessions_dir)}</bdi>`; $("sessionsFolder").title = config.sessions_dir;
   $("appVersion").textContent = `Verba ${config.version}`;
   renderUpdate();
   $("apiKey").value = ""; showKeySave();
-  $("settingsModal").hidden = false;
-  $("apiKey").focus();
+  openDialog($("settingsModal"), $("apiKey"), { cancel: closeSettings, fallback: "settingsOpen" });
 }
 $("settingsOpen").addEventListener("click", openSettings);
 /* The key is replaced only by a new one: the button waits for it, and tells so. While a key is being checked, the button rests without a reason. */
@@ -1457,24 +1611,18 @@ $("apiKeySave").addEventListener("click", async () => {
     const r = await api("POST", "/api/key", { key: $("apiKey").value });
     $("apiKey").value = "";
     toast(keySavedMessage(r));
-  } catch (e) { fail(e); $("apiKey").focus(); }  // The field, so that the key can be mended and sent with Enter
+  } catch (e) { fail(e); }
   keySending = false; showKeySave();
+  $("apiKey").focus();  // The field: a key that failed can be mended and sent with Enter, and a saved one leaves the button resting.
 });
 $("apiKey").addEventListener("input", showKeySave);
 $("apiKey").addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("apiKeySave").disabled) $("apiKeySave").click(); });
-$("segmentSeconds").addEventListener("change", async () => {
-  const el = $("segmentSeconds");
-  if (el.value) await saveSettings({ segment_seconds: +el.value });
-  el.value = config.settings.segment_seconds;  // The server keeps the value within its range: show what was saved.
-});
-const closeSettings = () => { $("settingsModal").hidden = true; $("settingsOpen").focus(); };
+const closeSettings = () => closeDialog($("settingsModal"));
 $("settingsClose").addEventListener("click", closeSettings);
 $("settingsModal").addEventListener("click", (e) => { if (e.target.id === "settingsModal") closeSettings(); });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
-  if (!$("updateModal").hidden) { if (!$("updateLater").hidden) $("updateLater").click(); }
-  else if (!$("askModal").hidden) $("askCancel").click();
-  else if (!$("settingsModal").hidden) closeSettings();
+  if (dialogs.length) dialogs.at(-1).cancel();  // The dialog on top
   else if (menuOpen) { const button = menuOpen; showMenu(button, false); button.focus(); }
   // Escape in a field (an utterance, the memo) is the field's own; elsewhere it puts the zoom back.
   else if (document.body.classList.contains("zoomed") && !e.target.closest("input, textarea, select, [contenteditable]")) setZoom(false);
@@ -1484,14 +1632,15 @@ document.addEventListener("keydown", (e) => {
 /* Ctrl+F: search, Ctrl+N: new recording. Space and the arrows control playback; while a text field or a control has focus, the keys keep their own meaning there. */
 const SKIP = 5;  // Seconds the arrow keys skip
 document.addEventListener("keydown", (e) => {
-  if (!$("askModal").hidden || !$("settingsModal").hidden || !$("updateModal").hidden || $("shell").hidden || e.altKey) return;
+  if (dialogs.length || $("appShell").hidden || e.altKey) return;
   const key = e.key.toLowerCase();
-  if (e.ctrlKey && key === "f") { e.preventDefault(); $("search").focus(); $("search").select(); return; }
+  // The search is in the sidebar, which a zoom folds away: the zoom is put back first.
+  if (e.ctrlKey && key === "f") { e.preventDefault(); setZoom(false); $("searchInput").focus(); $("searchInput").select(); return; }
   // Leaving the field first saves an edit in progress while its session is still the one on screen.
   if (e.ctrlKey && key === "n") { e.preventDefault(); document.activeElement?.blur(); $("recordingNew").click(); return; }
-  if (e.ctrlKey || e.metaKey || $("sessionView").hidden || $("player").hidden) return;
+  if (e.ctrlKey || e.metaKey || $("sessionView").hidden || $("playerBar").hidden) return;
   if (e.target.closest("input, textarea, select, button, a, [contenteditable], [role=separator]")) return;
-  const audio = $("audio");
+  const audio = $("playerAudio");
   if (e.key === " ") { e.preventDefault(); $("playerPlay").click(); }
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
@@ -1530,28 +1679,35 @@ window.confirmQuit = async () => {
 };
 
 /* ---------- Polling ---------- */
-async function pollState() {
+/* One request at a time: asked while one is on its way, the state is asked again once it is answered (so the answer comes after whatever changed meanwhile). */
+let polled = null, repoll = null;
+function pollState() {
+  if (!polled) return (polled = readState().finally(() => { polled = null; }));
+  return (repoll ??= polled.then(() => { repoll = null; return pollState(); }));
+}
+async function readState() {
   try {
     const st = await api("GET", "/api/state");
     const was = live && `${live.session}${live.paused}`;
     live = st.recording;
+    starting = st.starting;
     if (live) {
       Object.assign(live.muted, muteAsked);
       for (const kind of Object.keys(STREAMS)) live[kind] = { ...NO_STREAM, ...live[kind], ...streamAsked[kind] };
       // On first sight of a recording (the app may have been reopened in its middle), the other side counts as listened to all along. Muted time, and time the input waits for its device, is not listening.
       if (heard.session !== live.session) heard = { session: live.session, peak: 0, seconds: live.seconds, at: live.seconds };
-      else if (!live.muted.other && !live.levels.waiting.speaker) heard.seconds += live.seconds - heard.at;
+      else if (!live.muted.other && !live.levels.waiting.speaker && !live.levels.errors.speaker) heard.seconds += live.seconds - heard.at;
       heard.at = live.seconds;
       heard.peak = Math.max(heard.peak, live.levels.other);
     }
     for (const kind of Object.keys(STREAMS)) tellStreamGaveUp(kind, live?.[kind]);
     showModel(st.model);
-    if (!$("newView").hidden) showNewStreams();  // A model may have run out of quota, or come back.
+    if (!$("newView").hidden) { showNewStreams(); showStartable(); }  // A model may have run out of quota, or come back.
     update = st.update;
     if (update.error) toast(update.error, true);  // Told once: the server forgets it once it has been read.
     renderUpdate();
     offerUpdate();
-    if ((live && `${live.session}${live.paused}`) !== was) { renderList(); if (current) renderTranscript(false); }
+    if ((live && `${live.session}${live.paused}`) !== was) { renderList(); if (current) redrawSession(); }
     if (current) renderRecordingBar();
   } catch (e) { /* The server is down. */ }
 }
@@ -1571,7 +1727,6 @@ setInterval(async () => {
     config = await api("GET", "/api/config");
     buildThemes();
     setSideWidth(config.settings.side_width);
-    devices = await api("GET", "/api/devices");
     hasKey = (await api("GET", "/api/state")).has_key;
   } catch (e) { document.body.innerHTML = `<p class="fatal">${esc(e.message)}</p>`; return; }
   // A session id after "#" in the address opens that session at startup, and "new" opens the new-recording view.
@@ -1581,7 +1736,8 @@ setInterval(async () => {
 })();
 
 async function startApp(linked) {
-  $("shell").hidden = false;
+  $("appShell").hidden = false;
+  refreshDevices();  // Not waited for: Windows' audio service may not answer, and the sessions open without it.
   setSideWidth(config.settings.side_width);  // Again, to tell the separator's place now that the sidebar is laid out
   await pollState();
   await loadList();

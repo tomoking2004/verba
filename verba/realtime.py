@@ -786,6 +786,6 @@ class Translator(Track):
                 source = [_joined(u["source"]) for u in open_]
                 if waiting:
                     source.append(_joined([piece for _, piece in waiting]))
-                words =(" ".join(_joined(u["text"]) for u in open_), " ".join(source),
+                words = (" ".join(_joined(u["text"]) for u in open_), " ".join(source),
                          *_span(min(positions), max(positions)))
         self._emit(self._on_interim, *words)

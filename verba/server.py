@@ -59,7 +59,7 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
         if updater is None:
             raise UserError(NONE_NEWER)
         with begin_lock:
-            return updater.install(recording=controller.state()["recording"] is not None)
+            return updater.install(recording=controller.recording())
 
     @route("POST", "/api/update/cancel")
     def _update_cancel(h, body):
@@ -153,9 +153,14 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
     def _cancel(h, body, sid):
         return {"restored": controller.cancel(sid)}
 
-    @route("POST", _SESSION + "/version")
-    def _version(h, body, sid):
+    @route("POST", _SESSION + "/switch-version")
+    def _switch_version(h, body, sid):
         controller.switch_version(sid, body.get("index"))
+        return {"ok": True}
+
+    @route("POST", _SESSION + "/delete-version")
+    def _delete_version(h, body, sid):
+        controller.delete_version(sid, body.get("index"))
         return {"ok": True}
 
     @route("POST", _SESSION + "/fix-names")
