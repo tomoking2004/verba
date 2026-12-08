@@ -2,9 +2,11 @@
 
 ## exe を作る
 
-`build.bat` をダブルクリックすると `dist\Verba.exe` ができる。Python 3.12 が必要。ビルド用の仮想環境は、リポジトリが OneDrive の中にあっても同期されないよう、OneDrive の外（`%LOCALAPPDATA%\Verba\build-venv`）に作る。`.env` や記録は exe に含まれない。
+Python 3.12 が必要。`build.bat` をダブルクリックすると `dist\Verba.exe` ができる。ビルド用の仮想環境は、リポジトリが OneDrive の中にあっても同期されないよう、OneDrive の外（`%LOCALAPPDATA%\Verba\build-venv`）に作る。`.env` や記録は exe に含まれない。
 
 ## ソースから動かす
+
+Python 3.12 が必要。
 
 1. このリポジトリを取得する。
 
@@ -14,7 +16,7 @@
    GEMINI_API_KEY=xxxxxxxxxxxxxxxx
    ```
 
-3. `setup.bat` をダブルクリックする。Python 3.12 が必要。
+3. `setup.bat` をダブルクリックする。
 
    Python の仮想環境を、リポジトリが OneDrive の中にあっても同期されないよう、OneDrive の外（`%LOCALAPPDATA%\Verba\venv`）に作り、デスクトップとスタートメニューに「Verba」のショートカットを置く。
 
@@ -49,7 +51,7 @@ verba/
   speaker.py        発話の話者を、二つのトラックの音量と照らして確かめる
   echo.py           スピーカーで聞いたときの回り込みを、文字起こしとリアルタイムの訳から除く
   update.py         新しい版の確認と、exe の置き換え（Releases から）
-  controller.py     録音・文字起こし（作り直し・中止・版の行き来）・翻訳・要約・保存の操作
+  controller.py     録音・文字起こし（作り直し・中止・版の行き来と削除）・翻訳・要約・保存の操作
   store.py          記録の保存（session.json / transcript.md）、session.json の形の説明と、前の版が書いた形からの変換
   server.py         画面向けのローカル API（127.0.0.1 のみ）
 ui/                 画面（HTML / CSS / JS）とアイコン（icon.svg が正本、icon.ico と icons/ はそこから生成）
@@ -60,7 +62,7 @@ assets/             README に載せる画像
 ## リリース
 
 1. **版の番号を上げる**：版の番号は `verba/config.py` の `VERSION` の一か所にだけある。設定の窓・`app.log`・exe のプロパティ（`scripts/build.ps1` が読む）はここから取り、exe はこれを GitHub の最新のリリースのタグと比べる。1.0 より前は、記録の形（`verba/store.py` の `SCHEMA`）を変えた版も、二つ目の数を上げる。番号を変えるだけのコミットを、`chore(release): bump version to 0.6.1` のような題で作る。
-2. **タグを付ける**：そのコミットに、注釈付きのタグ `v<版>`（例：`v0.6.1`）を付ける。タグの文は、リリースの題と同じにする。アプリは `v0.6.1` の形のタグだけを版と見なし、`-beta` などの付いたタグは無視する。
+2. **タグを付ける**：そのコミットに、注釈付きのタグ `v<版>`（例：`v0.6.1`）を付ける。タグの文は、リリースの題と同じにする。アプリは `v0.6.1` の形のタグ（`v` の無い `0.6.1` も）だけを版と見なし、`-beta` などの付いたタグは無視する。
 3. **exe を作る**：`build.bat` で `dist\Verba.exe` を作る。
 4. **GitHub でリリースを作る**：タグ `v<版>` から作り、題を「v0.6.1 — 話者の取り違えの直し」のように、版の番号と「 — 」と、その版の中身の短い言葉にする（更新の知らせは、題の「 — 」の後を版の名として出す）。`dist\Verba.exe` を、名を変えずに `Verba.exe` として添える。下書きや pre-release にはしない（アプリは GitHub の `releases/latest` を見る）。
 
