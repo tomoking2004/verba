@@ -14,7 +14,7 @@ from .files import write_text
 APP_NAME = "Verba"
 # The one place of the version: the settings dialog, app.log and the exe (build.ps1) read it, and the
 # exe compares it with the tag of the latest release on GitHub (update.py), so a release is tagged v<VERSION>.
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 # Where the bundled files (the UI) live. In the exe this is the runtime extraction folder.
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
