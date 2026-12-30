@@ -13,20 +13,20 @@ $name = "Verba"
 if (-not (Test-Path "$venv\Scripts\python.exe")) {
     Write-Host "ビルド用の仮想環境を作成しています: $venv"
     py -3.12 -m venv $venv
-    if ($LASTEXITCODE -ne 0) { throw "Python 3.12 が見つかりません。https://www.python.org/ から入れてください。" }
+    if ($LASTEXITCODE -ne 0) { throw "Python 3.12 が見つかりません．https://www.python.org/ から入れてください．" }
 }
 Write-Host "パッケージを入れています..."
 & "$venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
 & "$venv\Scripts\python.exe" -m pip install --quiet -r "$root\requirements.txt" pyinstaller resvg-py pillow
-if ($LASTEXITCODE -ne 0) { throw "パッケージのインストールに失敗しました。" }
+if ($LASTEXITCODE -ne 0) { throw "パッケージのインストールに失敗しました．" }
 
 Write-Host "アイコンを作成しています..."
 & "$venv\Scripts\python.exe" "$PSScriptRoot\make_icon.py"
-if ($LASTEXITCODE -ne 0) { throw "アイコンの作成に失敗しました。" }
+if ($LASTEXITCODE -ne 0) { throw "アイコンの作成に失敗しました．" }
 
 # The version shown in the exe's properties, from its one place (VERSION in verba\config.py).
 $found = Select-String -Path "$root\verba\config.py" -Pattern '^VERSION = "(\d+)\.(\d+)\.(\d+)"'
-if (-not $found) { throw "verba\config.py に VERSION が見つかりません。" }
+if (-not $found) { throw "verba\config.py に VERSION が見つかりません．" }
 $parts = $found.Matches[0].Groups[1..3] | ForEach-Object { $_.Value }
 $numbers = $parts -join ", "
 $text = $parts -join "."
@@ -53,8 +53,8 @@ Write-Host "exe を作成しています（数分かかります）..."
     --add-data "$root\ui;ui" --collect-data soundcard `
     --distpath "$root\dist" --workpath $work --specpath $work `
     "$root\app.py"
-if ($LASTEXITCODE -ne 0) { throw "exe の作成に失敗しました。" }
+if ($LASTEXITCODE -ne 0) { throw "exe の作成に失敗しました．" }
 
 Write-Host ""
 Write-Host "完了しました: $root\dist\$name.exe" -ForegroundColor Green
-Write-Host "この exe を USB などに入れて配布できます。記録は exe の隣の「$name Data」フォルダに保存されます。"
+Write-Host "この exe を USB などに入れて配布できます．記録は exe の隣の「$name Data」フォルダに保存されます．"

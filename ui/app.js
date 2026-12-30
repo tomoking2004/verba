@@ -59,10 +59,10 @@ async function api(method, path, body) {
     method, headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined, signal: timeout,
   }).catch(() => {
-    throw new Error(timeout?.aborted ? "アプリの内部が応答しませんでした。もう一度試してください" : "アプリの内部と通信できませんでした。Verba を開き直してください");
+    throw new Error(timeout?.aborted ? "アプリの内部が応答しませんでした．もう一度試してください" : "アプリの内部と通信できませんでした．Verba を開き直してください");
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "処理に失敗しました。もう一度試してください");
+  if (!res.ok) throw new Error(data.error || "処理に失敗しました．もう一度試してください");
   return data;
 }
 function esc(s) { return String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
@@ -114,7 +114,7 @@ function toast(msg, error) {
 function fail(e) {
   if (e?.constructor === Error) return toast(e.message, true);
   console.error(e);
-  toast("処理に失敗しました。もう一度試してください", true);
+  toast("処理に失敗しました．もう一度試してください", true);
 }
 /* Copy text to the clipboard. On success the button's icon turns into a check mark for a while, and done is told. */
 function copyText(text, button, done) {
@@ -124,7 +124,7 @@ function copyText(text, button, done) {
     if (!svg || svg.classList.contains("drawn")) return;
     svg.outerHTML = icon("check").replace('class="icon"', 'class="icon drawn"');
     setTimeout(() => { const now = button.querySelector("svg"); if (now) now.outerHTML = icon("copy"); }, 1600);
-  }, () => toast("コピーできませんでした。ほかのアプリがクリップボードを使っています", true));
+  }, () => toast("コピーできませんでした．ほかのアプリがクリップボードを使っています", true));
 }
 /* A length defined in style.css (:root), in pixels. */
 const cssPx = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
@@ -435,7 +435,7 @@ function startRename(s, row) {
 /* The button above the list starts a recording or, while one runs, leads to it. The way back carries the recording mark; with that session on screen, the mark is in its recording bar and the button rests. */
 function showRecordingNew() {
   const button = $("recordingNew"), here = !!(live && current && current.id === live.session), mode = !live ? "new" : here ? "here" : "away";
-  setWhy(button, here ? "録音中の記録を、いま開いています" : "");
+  setWhy(button, here ? "録音中の記録を，いま開いています" : "");
   button.classList.toggle("paused", !!(live && live.paused));
   if (button.dataset.mode === mode) return;
   button.dataset.mode = mode;
@@ -622,8 +622,8 @@ const backSentence = (iso) => `<span class="nowrap">${backLabel(iso)} に回復�
    careful: for the proper-noun fix, which only the models marked careful in MODELS (verba/config.py) may do. */
 function noModel(careful = false) {
   const until = model ? config.models.filter((m) => !careful || m.careful).map((m) => model.blocked[m.id]) : [];
-  const which = careful ? "固有名詞の直しに使えるモデルが、どれも" : "すべてのモデルが";
-  return until.length && until.every(Boolean) ? `${which}今日の利用上限に達しました。${backSentence(until.sort()[0])}` : "";
+  const which = careful ? "固有名詞の直しに使えるモデルが，どれも" : "すべてのモデルが";
+  return until.length && until.every(Boolean) ? `${which}今日の利用上限に達しました．${backSentence(until.sort()[0])}` : "";
 }
 function fillModels() {
   const shown = JSON.stringify([model.active, model.blocked]);
@@ -638,7 +638,7 @@ function fillModels() {
     box.innerHTML = config.models.map((m, i) => {
       const until = model.blocked[m.id];
       return `<span class="why"><button role="menuitemradio" aria-checked="${m.id === model.active}"${until ? ' aria-disabled="true"' : ""} data-id="${esc(m.id)}">${icon("check")}<span><b>${esc(m.name)}</b><small>${esc(m.note)}</small></span></button>`
-        + `<span class="tip${i && i === config.models.length - 1 ? " up" : ""}" role="tooltip"${until ? "" : " hidden"}>${until ? `今日の利用上限に達しました。${backSentence(until)}` : ""}</span></span>`;
+        + `<span class="tip${i && i === config.models.length - 1 ? " up" : ""}" role="tooltip"${until ? "" : " hidden"}>${until ? `今日の利用上限に達しました．${backSentence(until)}` : ""}</span></span>`;
     }).join("");
     if (focused >= 0) box.querySelectorAll("button")[focused].focus();
     menuKept = false;
@@ -819,7 +819,7 @@ async function toldOfSending() {
   if (config.settings.send_notice_seen) return true;
   const ok = await ask({
     title: "録音の内容を Gemini に送ってよいですか",
-    body: "文字起こし・翻訳・要約のため、録音した音声と文字は Google の Gemini API に送られます。無料枠では、送った内容が Google のサービス改善に使われることがあります。会話の相手にも、録音の了承を得てください。",
+    body: "文字起こし・翻訳・要約のため，録音した音声と文字は Google の Gemini API に送られます．無料枠では，送った内容が Google のサービス改善に使われることがあります．会話の相手にも，録音の了承を得てください．",
     ok: "了承して録音",
   });
   if (ok) await saveSettings({ send_notice_seen: true });
@@ -891,11 +891,11 @@ function drawRecordingBar() {
   const kept = (k) => (k === "mic" ? !live.muted.other && "相手" : !live.muted.me && "自分");  // The voice still recorded while input k gives nothing
   const only = (k, lead) => `${lead}${kept(k)}の声だけを<span class="nowrap">録っています</span>`;
   let warn = "", k;
-  if ((bad("mic") || silent.mic) && bad("speaker")) warn = "マイクとパソコンの音声のどちらからも録音できていません。使えるようになるのを<span class=\"nowrap\">待っています</span>";
-  else if ((k = errs.mic ? "mic" : errs.speaker && "speaker")) warn = `${INPUT_NAMES[k]}を使えません。` + (kept(k) ? only(k, "使えるようになるまで、") : "使えるようになるのを待っています");
-  else if ((k = waits.mic ? "mic" : waits.speaker && "speaker")) warn = `${INPUT_NAMES[k]}の応答を待っています` + (kept(k) ? only(k, "。その間、") : "");
-  else if (silent.mic) warn = "マイクから無音しか届いていません" + (kept("mic") ? only("mic", "。") : "");
-  else if (!live.muted.other && heard.seconds > 45 && heard.peak < 0.002) warn = `相手の声がまだ届いていません。通話の音が「${esc(live.devices.speaker)}」から出ているか<span class="nowrap">確かめてください</span>`;
+  if ((bad("mic") || silent.mic) && bad("speaker")) warn = "マイクとパソコンの音声のどちらからも録音できていません．使えるようになるのを<span class=\"nowrap\">待っています</span>";
+  else if ((k = errs.mic ? "mic" : errs.speaker && "speaker")) warn = `${INPUT_NAMES[k]}を使えません．` + (kept(k) ? only(k, "使えるようになるまで，") : "使えるようになるのを待っています");
+  else if ((k = waits.mic ? "mic" : waits.speaker && "speaker")) warn = `${INPUT_NAMES[k]}の応答を待っています` + (kept(k) ? only(k, "．その間，") : "");
+  else if (silent.mic) warn = "マイクから無音しか届いていません" + (kept("mic") ? only("mic", "．") : "");
+  else if (!live.muted.other && heard.seconds > 45 && heard.peak < 0.002) warn = `相手の声がまだ届いていません．通話の音が「${esc(live.devices.speaker)}」から出ているか<span class="nowrap">確かめてください</span>`;
   const box = $("recordingWarning"), appeared = box.hidden && !!warn;
   box.innerHTML = warn && `<p>${warn}</p>`; box.hidden = !warn;
   if (appeared) box.scrollIntoView({ block: "nearest" });  // In a short window it hides below the bar, so scroll it into view when it appears.
@@ -1173,7 +1173,7 @@ saveOnChange("memo", $("sessionMemo"));
 $("sessionTitle").addEventListener("change", () => ($("sessionTitle").title = $("sessionTitle").value));
 let redoSent = Promise.resolve();  // The last request for a redo. A stop asked right after it waits for it to reach the server.
 $("transcriptRedo").addEventListener("click", async () => {
-  if (!await ask({ title: "文字起こしを作り直しますか", body: "いまのメモを前提に、録音の全体を書き起こし直します。いまの文字起こしは編集ごと版として残り、「←」「→」で戻せます。", ok: "作り直す" })) return;
+  if (!await ask({ title: "文字起こしを作り直しますか", body: "いまのメモを前提に，録音の全体を書き起こし直します．いまの文字起こしは編集ごと版として残り，「←」「→」で戻せます．", ok: "作り直す" })) return;
   // Switch to the "preparing" row without waiting for the server.
   const s = current;
   s.preparing = s.redoing = true; renderTranscript(false);
@@ -1191,7 +1191,7 @@ $("transcriptCancel").addEventListener("click", async () => {
     const r = await api("POST", `/api/sessions/${id}/cancel`);
     await refreshSession(true);
     if (r.restored) $("transcriptPane").scrollTop = 0;  // Another transcript is on screen: show it from its start.
-    toast(r.restored ? "作り直しを中止しました。元の版に戻しました" : "文字起こしを中止しました");
+    toast(r.restored ? "作り直しを中止しました．元の版に戻しました" : "文字起こしを中止しました");
   } catch (e) { fail(e); }
   finally { btn.disabled = false; land("transcriptRedo", "transcriptCopy"); }
 });
@@ -1208,7 +1208,7 @@ for (const [id, step] of [["versionPrev", -1], ["versionNext", 1]]) $(id).addEve
 /* Deleting the version shown takes its words, edits and all, out of the session (and with them the copies of the session kept from older shapes, which hold them): it asks first. The one before it (after it, if it was the first) is shown then, and the focus goes to the arrows, or to the buttons before them once they are gone. */
 $("versionDelete").addEventListener("click", async () => {
   const sid = current.id, index = current.version;
-  if (!await ask({ title: "この版を削除しますか", body: "この版の文字起こしを、編集した文面ごと削除します。元に戻せません。", ok: "削除する" })) return;
+  if (!await ask({ title: "この版を削除しますか", body: "この版の文字起こしを，編集した文面ごと削除します．元に戻せません．", ok: "削除する" })) return;
   try {
     await saving;
     await api("POST", `/api/sessions/${sid}/delete-version`, { index });
@@ -1333,7 +1333,7 @@ $("translationLanguageMenu").addEventListener("click", (e) => {
 });
 $("translationMake").addEventListener("click", async () => {
   const s = current, into = translateInto(s);
-  if (s.translation?.utterances.length && !await ask({ title: "翻訳を作り直しますか", body: `いまの文字起こしとメモを前提に、${config.languages[into]}に訳し直します。いまの翻訳は置き換わります。`, ok: "作り直す" })) return;
+  if (s.translation?.utterances.length && !await ask({ title: "翻訳を作り直しますか", body: `いまの文字起こしとメモを前提に，${config.languages[into]}に訳し直します．いまの翻訳は置き換わります．`, ok: "作り直す" })) return;
   s.translating = true; renderTranslation();  // Switch to the in-progress view without waiting for the server.
   try { await saving; await api("POST", `/api/sessions/${s.id}/translate`, { language: into }); await refreshSession(true); }
   catch (e) { if (current && current.id === s.id) { current.translating = false; renderTranslation(); } fail(e); }
@@ -1361,7 +1361,7 @@ function drawSummary() {
     $("summaryCopy").addEventListener("click", () => copyText(summary.text, $("summaryCopy"), "要約を Markdown でコピーしました"));
   }
   $("summaryMake").addEventListener("click", async () => {
-    if (made && !await ask({ title: "要約を作り直しますか", body: "いまのメモを前提に、要約を作り直します。いまの要約は置き換わります。", ok: "作り直す" })) return;
+    if (made && !await ask({ title: "要約を作り直しますか", body: "いまのメモを前提に，要約を作り直します．いまの要約は置き換わります．", ok: "作り直す" })) return;
     current.summarizing = true; renderSummary();  // Switch to the in-progress view without waiting for the server.
     try { await saving; await api("POST", `/api/sessions/${s.id}/summarize`); await refreshSession(true); }
     catch (e) { if (current && current.id === s.id) { current.summarizing = false; renderSummary(); } fail(e); }
@@ -1406,7 +1406,7 @@ function ensureMono() {
 $("playerAudio").addEventListener("play", () => { ensureMono(); if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); });
 /* Start playing. A failure is told in the app's own words (the browser gives its reason in English). Being interrupted by a pause is not a failure. */
 function play() {
-  $("playerAudio").play().catch((e) => { if (e.name !== "AbortError") toast("再生できませんでした。録音のファイルが見つからないか、読めません", true); });
+  $("playerAudio").play().catch((e) => { if (e.name !== "AbortError") toast("再生できませんでした．録音のファイルが見つからないか，読めません", true); });
 }
 /* Stop playing and let go of the recording. Leaving a session must not leave its sound playing with nothing on screen to stop it. */
 function releaseAudio() {
@@ -1448,7 +1448,7 @@ $("playerAudio").addEventListener("timeupdate", () => {
 /* ---------- Actions on a session ---------- */
 /* The transcript and the translation are copied in one of two forms, chosen from a menu that opens under the button. */
 const COPY_FORMS = {
-  labelled: { line: (u) => `[${clock(u.start)}] ${u.speaker}: ${u.text}`, done: (what) => `${what}を、時刻と話者を付けてコピーしました` },
+  labelled: { line: (u) => `[${clock(u.start)}] ${u.speaker}: ${u.text}`, done: (what) => `${what}を，時刻と話者を付けてコピーしました` },
   plain: { line: (u) => u.text, done: (what) => `${what}の本文だけをコピーしました` },
 };
 for (const [button, what, utterances] of [["transcriptCopy", "文字起こし", () => current.utterances], ["translationCopy", "翻訳", () => current.translation.utterances]]) {
@@ -1463,7 +1463,7 @@ for (const [button, what, utterances] of [["transcriptCopy", "文字起こし", 
 function revealSession(id) { api("POST", `/api/sessions/${id}/reveal`).catch(fail); }
 /* Delete a session, from its menu in the list. */
 async function deleteSession(id, title) {
-  if (!await ask({ title: "この記録を削除しますか", body: `「${title || UNTITLED}」の録音・文字起こし・翻訳・要約をすべて削除します。元に戻せません。`, ok: "削除する" })) return;
+  if (!await ask({ title: "この記録を削除しますか", body: `「${title || UNTITLED}」の録音・文字起こし・翻訳・要約をすべて削除します．元に戻せません．`, ok: "削除する" })) return;
   const here = () => current && current.id === id;
   if (here()) releaseAudio();  // Let go of the recording opened for playback before deleting.
   // The row after the one deleted (before it, at the end of the list).
@@ -1531,7 +1531,7 @@ function renderUpdate() {
   if (u.latest) $("updateOpen").textContent = `${u.latest.version} に更新`;
   if ($("updateModal").hidden || !u.latest) return;
   $("updateHead").textContent = `Verba ${u.latest.version} に更新しますか`;
-  $("updateBody").textContent = `${u.latest.title ? `新しい版「${u.latest.title}」が公開されています。` : "新しい版が公開されています。"}記録と設定は、そのまま引き継がれます。`;
+  $("updateBody").textContent = `${u.latest.title ? `新しい版「${u.latest.title}」が公開されています．` : "新しい版が公開されています．"}記録と設定は，そのまま引き継がれます．`;
   $("updateNotes").href = u.latest.url;
   // While downloading, the way back is to call the download off; once the new exe is being put in place, there is none.
   $("updateLater").textContent = busy ? "中止" : "あとで";
@@ -1600,7 +1600,7 @@ $("settingsOpen").addEventListener("click", openSettings);
 /* The key is replaced only by a new one: the button waits for it, and tells so. While a key is being checked, the button rests without a reason. */
 let keySending = false;
 /* What is told when a key is saved (here and at the first run): whether it could be checked with Gemini. */
-const keySavedMessage = (r) => (r.checked ? "API キーを保存しました" : "API キーを保存しました（通信できず、使えるかは未確認です）");
+const keySavedMessage = (r) => (r.checked ? "API キーを保存しました" : "API キーを保存しました（通信できず，使えるかは未確認です）");
 function showKeySave() {
   if (keySending) $("apiKeySave").disabled = true;
   else setWhy($("apiKeySave"), $("apiKey").value.trim() ? "" : "新しいキーを入れると押せます");
@@ -1674,7 +1674,7 @@ window.saveAndQuit = async () => {
 /* While recording, closing asks first. A question already on screen is answered before a second one is asked. */
 window.confirmQuit = async () => {
   if (!$("askModal").hidden) return;
-  const ok = await ask({ title: "録音を停止して終了しますか", body: "ここまでの録音と文字起こしは保存されます。", ok: "停止して終了", cancel: "録音を続ける" });
+  const ok = await ask({ title: "録音を停止して終了しますか", body: "ここまでの録音と文字起こしは保存されます．", ok: "停止して終了", cancel: "録音を続ける" });
   if (ok) saveAndQuit();
 };
 
@@ -1743,7 +1743,7 @@ async function startApp(linked) {
   await loadList();
   if (config.updated_from) toast(`Verba ${config.version} に更新しました`);
   // Sessions written by a later Verba are left out of the list; this says why they are missing.
-  if (config.newer) toast(`${config.newer} 件の記録を開けませんでした。新しい版の Verba で作られています`, true);
+  if (config.newer) toast(`${config.newer} 件の記録を開けませんでした．新しい版の Verba で作られています`, true);
   if (live) openSession(live.session);
   else if (sessions.some((s) => s.id === linked)) openSession(linked);
   else if (sessions.length && linked !== "new") showEmpty();

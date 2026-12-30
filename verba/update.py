@@ -33,7 +33,7 @@ ASSET = f"{APP_NAME}.exe"
 HEADERS = {"User-Agent": f"{APP_NAME}/{VERSION}"}  # Nothing about the user or the PC
 CHUNK = 1 << 16
 
-FAILED = "更新できませんでした。"
+FAILED = "更新できませんでした．"
 OFFLINE = FAILED + "インターネットに接続できません"
 BROKEN = FAILED + "ダウンロードしたファイルが壊れています"
 UNWRITABLE = FAILED + f"{APP_NAME} のフォルダに書き込めません"
@@ -158,7 +158,7 @@ class Updater:
     def install(self, recording: bool) -> dict:
         """Start installing the newer release in the background, and return the status."""
         if recording:
-            raise UserError("録音中は更新できません。録音を停止してから更新してください")
+            raise UserError("録音中は更新できません．録音を停止してから更新してください")
         with self._lock:
             if self._latest is None:
                 raise UserError(NONE_NEWER)

@@ -83,10 +83,10 @@ RECENT = 3.0  # Seconds of the latest audio kept to give the next connection wha
 END_GRACE = 1.5
 END_TIMEOUT = 12.0  # Seconds after audioStreamEnd at which a connection is closed whatever is pending
 
-FAILED_MESSAGE = "リアルタイムの文字起こしを止めました。Gemini に接続できません"
-QUOTA_MESSAGE = "リアルタイムの文字起こしを止めました。Gemini の無料枠の上限に達しました"
-TRANSLATE_FAILED_MESSAGE = "リアルタイムの翻訳を止めました。Gemini に接続できません"
-TRANSLATE_QUOTA_MESSAGE = "リアルタイムの翻訳を止めました。Gemini の無料枠の上限に達しました"
+FAILED_MESSAGE = "リアルタイムの文字起こしを止めました．Gemini に接続できません"
+QUOTA_MESSAGE = "リアルタイムの文字起こしを止めました．Gemini の無料枠の上限に達しました"
+TRANSLATE_FAILED_MESSAGE = "リアルタイムの翻訳を止めました．Gemini に接続できません"
+TRANSLATE_QUOTA_MESSAGE = "リアルタイムの翻訳を止めました．Gemini の無料枠の上限に達しました"
 
 # Translation (Translator). The times were measured on the real service (December 2026).
 GAP = 1.0  # Seconds without a chunk after which a sentence ends an utterance, and a goAway switch may happen

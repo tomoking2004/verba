@@ -79,14 +79,14 @@ class NotFound(UserError):
     """There is no such session. Its folder may have been removed from outside, which is a supported way to delete one."""
 
     def __init__(self) -> None:
-        super().__init__("記録が見つかりません。記録のフォルダが削除されたか、移されています")
+        super().__init__("記録が見つかりません．記録のフォルダが削除されたか，移されています")
 
 
 class TooNew(UserError):
     """The session was written by a later Verba, in a shape this one does not know."""
 
     def __init__(self) -> None:
-        super().__init__("記録を開けませんでした。新しい版の Verba で作られています")
+        super().__init__("記録を開けませんでした．新しい版の Verba で作られています")
 
 
 # What reading a folder raises when it holds no session, or one edited out of shape
@@ -294,7 +294,7 @@ class Store:
                     patiently(lambda p=path: shutil.rmtree(p) if p.is_dir() else p.unlink(), attempts=8)
             except OSError as exc:
                 log.exception("cannot delete %s", sid)
-                raise UserError("削除できませんでした。ほかのアプリが記録のファイルを使っています") from exc
+                raise UserError("削除できませんでした．ほかのアプリが記録のファイルを使っています") from exc
             try:
                 folder.rmdir()
             except OSError:
@@ -423,7 +423,7 @@ def to_markdown(session: dict) -> str:
     lines += ["## 文字起こし", "", *_said(session["utterances"])]
     pending = [seg for seg in session["segments"] if seg["status"] in ("queued", "working", "error", "stopped")]
     if pending:
-        lines += [f"> 未完了の区間が {len(pending)} 件あります（アプリから文字起こしを続けられます）。", ""]
+        lines += [f"> 未完了の区間が {len(pending)} 件あります（アプリから文字起こしを続けられます）．", ""]
     translation = session["translation"]
     if translation and translation["utterances"]:  # A translation that only failed so far has none.
         lines += [f"## 翻訳（{LANGUAGES[translation['language']]}）", "", *_said(translation["utterances"])]

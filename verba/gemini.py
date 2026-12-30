@@ -516,7 +516,7 @@ class Gemini:
         """
         key = self._api_key()
         if not key:
-            raise GeminiError("Gemini の API キーが設定されていません。設定から入力してください")
+            raise GeminiError("Gemini の API キーが設定されていません．設定から入力してください")
         chosen = self._model()
         chain = _chain(chosen)
         if careful:
@@ -552,10 +552,10 @@ class Gemini:
         blocked |= self._usage.blocked()
         back = datetime.fromisoformat(min(blocked[m] for m in chain)) if all(m in blocked for m in chain) else None
         if back and back > datetime.now():
-            which = "固有名詞の直しに使えるモデルが、どれも" if careful else "すべてのモデルが"
-            raise GeminiError(f"{which}今日の利用上限に達しました。{_back_label(back)} に回復します")
+            which = "固有名詞の直しに使えるモデルが，どれも" if careful else "すべてのモデルが"
+            raise GeminiError(f"{which}今日の利用上限に達しました．{_back_label(back)} に回復します")
         # Otherwise a model has come back meanwhile, and a retry may reach it at once.
-        raise GeminiError(reason or "Gemini から応答を得られませんでした。もう一度試してください")
+        raise GeminiError(reason or "Gemini から応答を得られませんでした．もう一度試してください")
 
     def _ask(self, model: str, key: str, body: dict, timeout: int,
              stop: Callable[[], bool] | None, busy_waits: list[int]) -> str:
@@ -584,7 +584,7 @@ class Gemini:
             elif why and self._told != (chosen, model):
                 self._told = (chosen, model)
                 seq = self._notice["seq"] + 1 if self._notice else 1
-                text = f"{_lead(chosen)}{why}ため、{_lead(model)}に切り替えました"
+                text = f"{_lead(chosen)}{why}ため，{_lead(model)}に切り替えました"
                 self._notice = {"seq": seq, "text": text}
                 log.info("%s answered in place of %s", model, chosen)
 
@@ -614,13 +614,13 @@ class Gemini:
                 if limit:
                     self._usage.exhausted(model, limit, _retry_seconds(error))
                     raise _Exhausted(f"{name}が今日の利用上限（{limit} 回）に達しました") from exc
-                raise _Throttled("Gemini の 1 分あたりの上限に達しました。少し待ってから試してください") from exc
+                raise _Throttled("Gemini の 1 分あたりの上限に達しました．少し待ってから試してください") from exc
             if exc.code >= 500:
-                raise _Busy("Gemini が混雑しています。少し待ってから試してください") from exc
+                raise _Busy("Gemini が混雑しています．少し待ってから試してください") from exc
             if exc.code == 404:
-                raise _Retired(f"{name}が使えなくなっています。別のモデルを選んでください") from exc
+                raise _Retired(f"{name}が使えなくなっています．別のモデルを選んでください") from exc
             if "API key" in detail:
-                raise GeminiError("Gemini の API キーが無効です。設定から入れ直してください") from exc
+                raise GeminiError("Gemini の API キーが無効です．設定から入れ直してください") from exc
             raise GeminiError("Gemini が要求を受け付けませんでした") from exc
         except (OSError, http.client.HTTPException) as exc:  # No connection, a timeout, or an answer cut short
             reason = getattr(exc, "reason", exc)
@@ -631,8 +631,8 @@ class Gemini:
                 # had come, with several such timeouts in between.
                 self._usage.count(model)
             if isinstance(reason, TimeoutError):
-                raise _Transient("Gemini の応答に時間がかかっています。少し待ってから試してください") from exc
-            raise _Transient("Gemini に接続できませんでした。インターネットの接続を確かめてください") from exc
+                raise _Transient("Gemini の応答に時間がかかっています．少し待ってから試してください") from exc
+            raise _Transient("Gemini に接続できませんでした．インターネットの接続を確かめてください") from exc
 
         try:
             data = json.loads(raw.decode("utf-8"))
@@ -646,7 +646,7 @@ class Gemini:
         if not candidates:
             reason = (data.get("promptFeedback") or {}).get("blockReason")
             log.warning("%s: no candidates (%s)", model, reason)
-            raise GeminiError("Gemini が、内容を理由に応答を断りました" if reason else "Gemini が応答を返しませんでした")
+            raise GeminiError("Gemini が，内容を理由に応答を断りました" if reason else "Gemini が応答を返しませんでした")
         parts = (candidates[0].get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
         if not text.strip():

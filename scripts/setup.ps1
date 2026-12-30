@@ -9,12 +9,12 @@ $venv = Join-Path $env:LOCALAPPDATA "Verba\venv"
 if (-not (Test-Path "$venv\Scripts\python.exe")) {
     Write-Host "仮想環境を作成しています: $venv"
     py -3.12 -m venv $venv
-    if ($LASTEXITCODE -ne 0) { throw "Python 3.12 が見つかりません。https://www.python.org/ から入れてください。" }
+    if ($LASTEXITCODE -ne 0) { throw "Python 3.12 が見つかりません．https://www.python.org/ から入れてください．" }
 }
 Write-Host "パッケージを入れています..."
 & "$venv\Scripts\python.exe" -m pip install --quiet --upgrade pip
 & "$venv\Scripts\python.exe" -m pip install --quiet -r "$root\requirements.txt"
-if ($LASTEXITCODE -ne 0) { throw "パッケージのインストールに失敗しました。" }
+if ($LASTEXITCODE -ne 0) { throw "パッケージのインストールに失敗しました．" }
 
 $shell = New-Object -ComObject WScript.Shell
 foreach ($dir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))) {
@@ -29,4 +29,4 @@ foreach ($dir in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFo
     Write-Host "ショートカットを作成しました: $path"
 }
 Write-Host ""
-Write-Host "完了しました。デスクトップかスタートメニューの「Verba」から起動できます。" -ForegroundColor Green
+Write-Host "完了しました．デスクトップかスタートメニューの「Verba」から起動できます．" -ForegroundColor Green

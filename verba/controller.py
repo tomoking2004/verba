@@ -91,10 +91,10 @@ class Controller:
         """Check the API key, then save it. It is saved even when the check cannot reach Google."""
         key = key.strip()
         if not key:
-            raise UserError("API キーを保存できませんでした。キーが空です")
+            raise UserError("API キーを保存できませんでした．キーが空です")
         ok = self.gemini.check_key(key)
         if ok is False:
-            raise UserError("API キーを保存できませんでした。Google がこのキーを受け付けません")
+            raise UserError("API キーを保存できませんでした．Google がこのキーを受け付けません")
         save_api_key(key)
         return {"checked": ok is True}
 
@@ -107,24 +107,24 @@ class Controller:
         """
         with self._lock:
             if self._capture is not None:
-                raise UserError("録音を開始できませんでした。すでに録音中です")
+                raise UserError("録音を開始できませんでした．すでに録音中です")
             if self._starting is not None:
-                raise UserError("録音を開始できませんでした。開始の途中です")
+                raise UserError("録音を開始できませんでした．開始の途中です")
             if not self.gemini.available:
-                raise UserError("録音を開始できませんでした。Gemini の API キーが設定されていません")
+                raise UserError("録音を開始できませんでした．Gemini の API キーが設定されていません")
             ticket = self._starting = object()
             mic_id, speaker_id = self.settings.get("mic"), self.settings.get("speaker")
         try:
             try:
                 devices = resolve(mic_id, speaker_id)
             except Hung as exc:
-                raise UserError("録音を開始できませんでした。Windows の音声のデバイスが応答しません") from exc
+                raise UserError("録音を開始できませんでした．Windows の音声のデバイスが応答しません") from exc
             except Exception as exc:
                 log.exception("cannot find the devices to record")
-                raise UserError("録音を開始できませんでした。「自分の声」か「相手の声」のデバイスを開けません") from exc
+                raise UserError("録音を開始できませんでした．「自分の声」か「相手の声」のデバイスを開けません") from exc
             with self._lock:
                 if self._starting is not ticket:
-                    raise UserError("録音を開始できませんでした。開始の途中で停止しました")
+                    raise UserError("録音を開始できませんでした．開始の途中で停止しました")
                 return self._begin(devices, title, memo, muted)
         finally:
             with self._lock:
@@ -153,7 +153,7 @@ class Controller:
             self._detach_translation()
             self.store.delete(sid)
             why = "保存先に書き込めません" if isinstance(exc, CannotWrite) else "「自分の声」か「相手の声」のデバイスを開けません"
-            raise UserError(f"録音を開始できませんでした。{why}") from exc
+            raise UserError(f"録音を開始できませんでした．{why}") from exc
         self._capture, self._recording_sid = capture, sid
         log.info("recording started: %s (%s)", sid, capture.device_names)
         return self.store.get(sid)
@@ -188,7 +188,7 @@ class Controller:
         with self._lock:
             if on and self._capture is not None and not self._realtime_tracks():
                 if self._realtime_blocked():
-                    raise UserError("リアルタイムの文字起こしを始められませんでした。Gemini の無料枠の上限に達しています")
+                    raise UserError("リアルタイムの文字起こしを始められませんでした．Gemini の無料枠の上限に達しています")
                 self._realtime_start(self._recording_sid)
             elif not on and self._realtime_tracks():
                 self._close_later(self._recording_sid, self._detach_realtime())
@@ -203,7 +203,7 @@ class Controller:
         """
         on = None if on is None else bool(on)
         if language is not None and (not isinstance(language, str) or language not in LANGUAGES):
-            raise UserError("リアルタイムの翻訳を切り替えられませんでした。訳す先の言語が分かりません")
+            raise UserError("リアルタイムの翻訳を切り替えられませんでした．訳す先の言語が分かりません")
         with self._lock:
             language = language or self.settings.get("live_language")
             running = self._translation_tracks()
@@ -212,7 +212,7 @@ class Controller:
                 want = bool(running) if on is None else on
                 if want and (not running or language != self._translation_language):
                     if self._translation_blocked():
-                        raise UserError("リアルタイムの翻訳を始められませんでした。Gemini の無料枠の上限に達しています")
+                        raise UserError("リアルタイムの翻訳を始められませんでした．Gemini の無料枠の上限に達しています")
                     self._close_translation(sid, *self._detach_translation())
                     self._translation_start(sid, language)
                 elif not want and running:
@@ -251,7 +251,7 @@ class Controller:
             except Exception:  # noqa: BLE001  The same cause may stop this save too; startup recovers the session.
                 log.exception("cannot end the session %s", sid)
                 self._drop_finish(sid, tracks)
-            raise UserError("録音を最後まで保存できませんでした。保存先に書き込めません") from exc
+            raise UserError("録音を最後まで保存できませんでした．保存先に書き込めません") from exc
         if rest is None:  # Not transcribed while recording: the whole file is cut into pieces now.
             end = capture.seconds
             # So that the session is never seen ended, without segments and neither being cut nor finishing.
@@ -763,7 +763,7 @@ class Controller:
         """Delete a session, unless it is the one being recorded."""
         with self._lock:
             if sid == self._recording_sid:
-                raise UserError("削除できませんでした。録音中の記録です")
+                raise UserError("削除できませんでした．録音中の記録です")
         self.store.delete(sid)
 
     def retry(self, sid: str) -> int:
@@ -784,15 +784,15 @@ class Controller:
         """
         with self._lock:
             if sid == self._recording_sid:
-                raise UserError("作り直せませんでした。この記録はまだ録音中です")
+                raise UserError("作り直せませんでした．この記録はまだ録音中です")
             if self._in_progress(sid):
-                raise UserError("作り直せませんでした。文字起こしの途中です")
+                raise UserError("作り直せませんでした．文字起こしの途中です")
             self.store.get(sid)  # Raises if there is no such session.
             try:
                 sf.info(str(self.store.audio_path(sid)))
             except Exception as exc:
                 log.exception("cannot read audio of %s", sid)
-                raise UserError("作り直せませんでした。録音のファイルを読めません") from exc
+                raise UserError("作り直せませんでした．録音のファイルを読めません") from exc
             self.store.mutate(sid, start_redo)
             self._prepare(sid)
 
@@ -805,7 +805,7 @@ class Controller:
         """
         with self._lock:
             if sid == self._recording_sid:
-                raise UserError("中止できませんでした。この記録はまだ録音中です")
+                raise UserError("中止できませんでした．この記録はまだ録音中です")
             settled = None
             if sid in self._finishing:
                 # Its words transcribed in real time still become a version, but nothing is transcribed after them.
@@ -847,7 +847,7 @@ class Controller:
         """
         with self._lock:
             if self._in_progress(sid):
-                raise UserError("版を切り替えられませんでした。文字起こしの途中です")
+                raise UserError("版を切り替えられませんでした．文字起こしの途中です")
 
             def apply(s: dict) -> bool:
                 versions = versions_of(s)
@@ -858,7 +858,7 @@ class Controller:
                 return True
 
             if not self.store.mutate(sid, apply):
-                raise UserError("版を切り替えられませんでした。その版の文字起こしはありません")
+                raise UserError("版を切り替えられませんでした．その版の文字起こしはありません")
 
     def delete_version(self, sid: str, index: int) -> None:
         """Delete the version of the transcript shown, at index (from 0), edits and all.
@@ -870,17 +870,17 @@ class Controller:
         """
         with self._lock:
             if self._in_progress(sid):
-                raise UserError("版を削除できませんでした。文字起こしの途中です")
+                raise UserError("版を削除できませんでした．文字起こしの途中です")
             s = self.store.get(sid)
             if type(index) is not int or index != s["version"]:
-                raise UserError("版を削除できませんでした。その版の文字起こしはありません")
+                raise UserError("版を削除できませんでした．その版の文字起こしはありません")
             if not s["versions"]:
-                raise UserError("版を削除できませんでした。ほかに版がありません")
+                raise UserError("版を削除できませんでした．ほかに版がありません")
             try:  # First, so that a failure leaves the version where it was
                 self.store.drop_backups(sid)
             except OSError as exc:
                 log.exception("cannot delete the old copies of %s", sid)
-                raise UserError("版を削除できませんでした。ほかのアプリが記録のファイルを使っています") from exc
+                raise UserError("版を削除できませんでした．ほかのアプリが記録のファイルを使っています") from exc
 
             def apply(s: dict) -> None:
                 versions = versions_of(s)
@@ -891,7 +891,7 @@ class Controller:
             try:
                 self.store.mutate(sid, apply, strict=True)
             except OSError as exc:
-                raise UserError("版を削除できませんでした。記録のファイルに書き込めません") from exc
+                raise UserError("版を削除できませんでした．記録のファイルに書き込めません") from exc
             log.info("version %d of %s deleted", index, sid)
 
     def _prepare(self, sid: str, queue: bool = True) -> None:
@@ -944,7 +944,7 @@ class Controller:
             if sid in self._fixing_names:
                 return
             if self._in_progress(sid):
-                raise UserError("固有名詞を直せませんでした。文字起こしの途中です")
+                raise UserError("固有名詞を直せませんでした．文字起こしの途中です")
             self.store.get(sid)  # Raises if there is no such session.
             self._fixing_names.add(sid)
         threading.Thread(target=self._fix_names, args=(sid,), daemon=True).start()
@@ -969,13 +969,13 @@ class Controller:
         session() tells that it is being made.
         """
         if not isinstance(language, str) or language not in LANGUAGES:
-            raise UserError("翻訳できませんでした。訳す先の言語が分かりません")
+            raise UserError("翻訳できませんでした．訳す先の言語が分かりません")
         with self._lock:
             if sid in self._translating:
                 return
             session = self.store.get(sid)
             if not session["utterances"]:
-                raise UserError("翻訳できませんでした。文字起こしがまだありません")
+                raise UserError("翻訳できませんでした．文字起こしがまだありません")
             self._translating.add(sid)
         threading.Thread(target=self._translate, args=(sid, session, language), daemon=True).start()
 
@@ -995,7 +995,7 @@ class Controller:
             error = str(exc)
         except Exception:  # noqa: BLE001
             log.exception("translation failed")
-            error = "翻訳に失敗しました。もう一度試してください"
+            error = "翻訳に失敗しました．もう一度試してください"
         if error:  # The translation made before, if any, stays; only the reason is added to it.
             old = session["translation"] or {"language": language, "utterances": [], "models": [], "created_at": None,
                                              "live": False}
@@ -1016,7 +1016,7 @@ class Controller:
                 return
             session = self.store.get(sid)
             if not session["utterances"]:
-                raise UserError("要約できませんでした。文字起こしがまだありません")
+                raise UserError("要約できませんでした．文字起こしがまだありません")
             self._summarizing.add(sid)
         threading.Thread(target=self._summarize, args=(sid, session), daemon=True).start()
 
@@ -1030,7 +1030,7 @@ class Controller:
             error = str(exc)
         except Exception:  # noqa: BLE001
             log.exception("summary failed")
-            error = "要約に失敗しました。もう一度試してください"
+            error = "要約に失敗しました．もう一度試してください"
         if error:  # The summary made before, if any, stays; only the reason is added to it.
             old = session.get("summary") or {}
             summary = {**old, "text": old.get("text", ""), "error": error}

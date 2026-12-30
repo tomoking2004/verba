@@ -90,7 +90,7 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
     def _start(h, body):
         with begin_lock:
             if updater and updater.busy():  # The update ends by restarting the app, which would cut the recording.
-                raise UserError("更新中は録音を始められません。更新を中止するか、終わるまでお待ちください")
+                raise UserError("更新中は録音を始められません．更新を中止するか，終わるまでお待ちください")
             return controller.start(body.get("title", ""), body.get("memo", ""), body.get("muted"))
 
     @route("POST", "/api/recording/mute")
@@ -235,7 +235,7 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
                     except Exception:  # noqa: BLE001
                         log.exception("%s %s failed", method, path)
                         # Exception text (paths, codes) never reaches the screen; the line above keeps it in app.log.
-                        self.send_json(500, {"error": "処理に失敗しました。もう一度試してください"})
+                        self.send_json(500, {"error": "処理に失敗しました．もう一度試してください"})
                     return
             self.send_json(404, {"error": "not found"})
 

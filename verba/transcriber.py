@@ -110,7 +110,7 @@ class Transcriber:
                 self._forget(*job)
             except Exception:  # noqa: BLE001
                 log.exception("transcription crashed for %s", job)
-                self._fail(*job, "文字起こしに失敗しました。もう一度試してください")
+                self._fail(*job, "文字起こしに失敗しました．もう一度試してください")
             finally:
                 with self._cond:
                     self._busy = None
@@ -140,7 +140,7 @@ class Transcriber:
             if audio is None:
                 log.warning("the file does not reach the end of %s/%s yet", sid, seg_id)
                 self._fail(sid, seg_id,
-                           "この区間の終わりが、まだ録音のファイルに書かれていません。録音を再開するか、停止してから試してください")
+                           "この区間の終わりが，まだ録音のファイルに書かれていません．録音を再開するか，停止してから試してください")
                 return
         mic, system = audio
 

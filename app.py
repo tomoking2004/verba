@@ -182,14 +182,14 @@ def port_held_by_app() -> bool:
         conn.close()
 
 
-PORT_TAKEN = f"{APP_NAME} を起動できませんでした。ほかのアプリが、{APP_NAME} の使うポートを使っています。"
+PORT_TAKEN = f"{APP_NAME} を起動できませんでした．ほかのアプリが，{APP_NAME} の使うポートを使っています．"
 
 
 def port_message() -> str:
     """Return what to tell the user when the port is taken (the port number goes to the log only)."""
     if port_held_by_app():
         log.info("port %s is held by another instance", PORT)
-        return f"{APP_NAME} はすでに起動しています。タスクバーのウィンドウを開いてください。"
+        return f"{APP_NAME} はすでに起動しています．タスクバーのウィンドウを開いてください．"
     log.warning("port %s is held by another program", PORT)
     return PORT_TAKEN
 

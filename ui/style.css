@@ -1,4 +1,8 @@
-/* Verba — on a jet-black ground, pearl white (me) and gold (the other side, primary actions, serif names and headings). Vermilion only while recording. Every value is defined here; the rules below only refer to them. The exceptions are the breakpoints (@media cannot read a custom property) and the constants that draw a shape or a structure (0, 1, 50%, 100%, 45deg and the like). */
+/* Verba — on a jet-black ground, pearl white (me) and gold (the other side, primary actions, serif names and headings). Vermilion only while recording. Every value is defined here; the rules below only refer to them. The exceptions are the breakpoints and the face of "，．" (@media and @font-face cannot read a custom property) and the constants that draw a shape or a structure (0, 1, 50%, 100%, 45deg and the like). */
+/* Yu Gothic UI, the face of the controls, gives "，．" a full width, though its "、。" are narrow: the two are taken from Yu Gothic, set tight. */
+@font-face { font-family: "Verba Marks"; src: local("Yu Gothic Regular"), local("YuGothic-Regular"); font-weight: 100 599; unicode-range: U+FF0C, U+FF0E; font-feature-settings: "palt"; }
+@font-face { font-family: "Verba Marks"; src: local("Yu Gothic Bold"), local("YuGothic-Bold"); font-weight: 600 900; unicode-range: U+FF0C, U+FF0E; font-feature-settings: "palt"; }
+
 :root {
   /* Ground and surfaces: lighter from the bottom up, side → bg → surface → raised */
   --side: #0d0d10;
@@ -51,7 +55,7 @@
 
   /* Typefaces */
   --serif: "Yu Mincho", "YuMincho", "游明朝", serif;
-  --sans: "Yu Gothic UI", "Yu Gothic", "游ゴシック", "Meiryo", sans-serif;
+  --sans: "Verba Marks", "Yu Gothic UI", "Yu Gothic", "游ゴシック", "Meiryo", sans-serif;
   --mono: "Cascadia Mono", "Consolas", "Yu Gothic UI", monospace;
   /* Text to read (transcript, summary, memo) is set in Yu Gothic, whose kana are wide. Controls keep the condensed UI face. */
   --read-font: "Yu Gothic", "游ゴシック", "Yu Gothic UI", "Meiryo", sans-serif;
