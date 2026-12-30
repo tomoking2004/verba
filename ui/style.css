@@ -637,6 +637,8 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* Words transcribed in real time are a step fainter than the transcript until a segment replaces them; the words of an utterance still being spoken, a step fainter again. */
 .utterance.quick .text { color: var(--ink-2); }
 .utterance.interim .text { color: var(--ink-3); }
+/* The words that can be edited take the text cursor, as a field does (pywebview sets the page's to the arrow). */
+.utterance .text[contenteditable] { cursor: text; }
 .utterance .text:focus { box-shadow: 0 0 0 var(--s1) var(--surface), 0 0 0 calc(var(--s1) + var(--stroke)) var(--ink); background: var(--surface); }
 
 /* A segment that waits for the user: a band as wide as the face of an utterance, its words starting where the times do, its button ending where the text does. */
