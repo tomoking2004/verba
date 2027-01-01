@@ -1059,7 +1059,7 @@ function renderVersions(busy) {
   if (n < 2) return;
   const held = current.can_move && !busy ? "" : current.fixing_names ? "固有名詞を直している途中です" : "文字起こしの途中です";
   setStep($("versionPrev"), held || (at === 0 ? "これより前の版はありません" : ""));
-  setStep($("versionNext"), held || (at === n - 1 ? "これが最新の版です" : ""));
+  setStep($("versionNext"), held || (at === n - 1 ? "これより後の版はありません" : ""));
   setStep($("versionDelete"), held);
   $("versionPosition").textContent = `${at + 1} / ${n} 版`;
 }
@@ -1470,7 +1470,7 @@ async function deleteSession(id, title) {
   const rows = [...$("sessionList").querySelectorAll(".entry")], i = rows.findIndex((r) => r.dataset.id === id);
   const near = i < 0 ? null : (rows[i + 1] || rows[i - 1])?.dataset.id;
   // If another view was opened while the deletion ran, it is left as it is.
-  try { await api("DELETE", `/api/sessions/${id}`); toast("削除しました"); await loadList(); if (here()) showEmpty(); }
+  try { await api("DELETE", `/api/sessions/${id}`); toast("記録を削除しました"); await loadList(); if (here()) showEmpty(); }
   catch (e) { fail(e); await loadList(); if (here()) { if (sessions.some((s) => s.id === id)) openSession(id); else showEmpty(); } }
   // A focus left on the deleted row, or in its view, goes to its row (if the deletion failed), the row next to it, or else above the list.
   if (!adrift()) return;
