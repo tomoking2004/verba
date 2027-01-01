@@ -1,7 +1,8 @@
 ﻿# Build Verba into a standalone exe (to distribute and carry around).
 #  1. Create the build venv outside OneDrive (%LOCALAPPDATA%\Verba\build-venv).
 #  2. Install the dependencies and PyInstaller, and make the icons (ui\icon.ico and ui\icons\) from ui\icon.svg.
-#  3. Make dist\Verba.exe (this one file runs on a PC without Python).
+#  3. Make the splash screens, which the exe shows while it starts (one for each display scale).
+#  4. Make dist\Verba.exe as verba.spec says (this one file runs on a PC without Python).
 $ErrorActionPreference = "Stop"
 $env:PYTHONDONTWRITEBYTECODE = "1"  # The build must not leave __pycache__ in the repository either.
 $root = Split-Path $PSScriptRoot -Parent
@@ -47,12 +48,14 @@ VSVersionInfo(
 )
 "@ | Set-Content -Encoding utf8 $versionFile
 
+Write-Host "起動画面を作成しています..."
+& "$venv\Scripts\python.exe" "$PSScriptRoot\make_splash.py" (Join-Path $work "splash")
+if ($LASTEXITCODE -ne 0) { throw "起動画面の作成に失敗しました．" }
+
 Write-Host "exe を作成しています（数分かかります）..."
+# verba.spec reads version.txt and the splash screens from the work folder.
 & "$venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --log-level WARN `
-    --onefile --windowed --name $name --icon "$root\ui\icon.ico" --version-file $versionFile `
-    --add-data "$root\ui;ui" --collect-data soundcard `
-    --distpath "$root\dist" --workpath $work --specpath $work `
-    "$root\app.py"
+    --distpath "$root\dist" --workpath $work "$PSScriptRoot\verba.spec"
 if ($LASTEXITCODE -ne 0) { throw "exe の作成に失敗しました．" }
 
 Write-Host ""

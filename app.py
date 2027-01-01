@@ -5,6 +5,7 @@ Launched with pythonw.exe there is no console (the shortcuts do so).
 build.bat turns it into a standalone exe, which runs on a PC without Python and can be carried on a USB drive.
 The exe updates itself to the latest release (verba/update.py): it quits, and the new exe is started
 with --updated-from <the old version>.
+While the exe unpacks itself and starts, it shows a splash screen (scripts/verba.spec gives it one).
 """
 
 from __future__ import annotations
@@ -47,8 +48,31 @@ def setup_logging() -> None:
     threading.excepthook = thread_hook
 
 
+SPLASH_WAIT = 60  # Seconds after which the splash screen closes, whatever has become of the window
+
+
+def close_splash() -> None:
+    """Close the splash screen of the exe. Does nothing once it is closed, or from source, where there is none."""
+    try:
+        import pyi_splash  # PyInstaller's module of the splash screen, in the exe only
+    except ImportError:
+        return
+    try:
+        pyi_splash.close()
+    except Exception:  # noqa: BLE001  Purely cosmetic, so a failure does not stop the launch.
+        log.exception("cannot close the splash screen")
+
+
+def close_splash_in_time() -> None:
+    """Close the splash screen after SPLASH_WAIT seconds, so that a page that never loads does not leave it up."""
+    timer = threading.Timer(SPLASH_WAIT, close_splash)
+    timer.daemon = True
+    timer.start()
+
+
 def alert(message: str) -> None:
-    """Show a message box (used before there is a window)."""
+    """Show a message box (used before there is a window), in place of the splash screen."""
+    close_splash()
     ctypes.windll.user32.MessageBoxW(None, message, APP_NAME, 0x40)
 
 
@@ -385,12 +409,14 @@ def main() -> None:
     setup_logging()
     previous = updated_from()
     log.info("%s %s starting%s", APP_NAME, VERSION, f" (updated from {previous})" if previous else "")
+    close_splash_in_time()
     if not claim_instance(REPLACE_WAIT if previous else 0):
         # Another instance is the running one. It has a window to show once it serves; before that, it is starting.
         serving = port_in_use()
         answer = ask_for_window() if serving else None
         log.info("another instance is %s", f"running: {answer or 'no answer'}" if serving else "starting")
         if answer == "shown":
+            close_splash()  # At once, not when the process has ended: the window that came to the front is what to see.
             return
         # One that is closing lets go soon, and this launch takes its place. One that does not answer may be
         # at the end of its closing.
@@ -515,6 +541,7 @@ def main() -> None:
     window = webview.create_window(APP_NAME, url, x=x, y=y, width=width, height=height, min_size=MIN_SIZE,
                                    maximized=settings.get("window_maximized"), background_color=background)
     window.events.closing += on_closing
+    window.events.loaded += close_splash
 
     def on_before_show() -> None:  # On the window's thread, before it first appears
         dress.attach(window)

@@ -2,7 +2,7 @@
 
 ## exe を作る
 
-Python 3.12 が必要．`build.bat` をダブルクリックすると `dist\Verba.exe` ができる．ビルド用の仮想環境は，リポジトリが OneDrive の中にあっても同期されないよう，OneDrive の外（`%LOCALAPPDATA%\Verba\build-venv`）に作る．`.env` や記録は exe に含まれない．
+Python 3.12 が必要（exe の起動画面に使うので，Tcl/Tk も入れる．python.org のインストーラーは，既定で入れる）．`build.bat` をダブルクリックすると `dist\Verba.exe` ができる．ビルド用の仮想環境は，リポジトリが OneDrive の中にあっても同期されないよう，OneDrive の外（`%LOCALAPPDATA%\Verba\build-venv`）に作る．`.env` や記録は exe に含まれない．
 
 ## ソースから動かす
 
@@ -37,8 +37,11 @@ setup.bat           ソースから動かすための仮想環境とショート
 requirements.txt    依存パッケージ
 scripts/
   build.ps1         build.bat の中身
+  verba.spec        exe の作り方（build.ps1 が PyInstaller に渡す．起動画面を，表示の倍率に合う画像で出す）
+  exe.manifest      exe のマニフェスト（Windows が exe の画面を表示の倍率で引き伸ばさないようにする）
   setup.ps1         setup.bat の中身
   make_icon.py      ui/icon.svg から，既定の配色の ui/icon.ico と，ほかの配色の ui/icons/*.ico を作る（build.ps1 が呼ぶ）
+  make_splash.py    exe が起動の間に出す起動画面（アイコンと「Verba」，その下に「起動しています」）の画像を，既定の配色で，表示の倍率ごとに作る（build.ps1 が呼ぶ）
 verba/
   config.py         パス・定数・設定（アプリの版の番号，モデル・配色・翻訳の言語の一覧を含む）
   themes.py         配色の色（ui/style.css から読む）と，その色に着替えたアイコン
