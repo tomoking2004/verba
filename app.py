@@ -20,12 +20,13 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from logging.handlers import RotatingFileHandler
 
 sys.dont_write_bytecode = True  # Running from source must not leave __pycache__ in the repository.
 from verba.config import APP_NAME, LOG_PATH, PORT, VERSION, WEBVIEW_DIR  # noqa: E402
 from verba.themes import icon_path, palette  # noqa: E402
-from verba.update import Updater, parse_version  # noqa: E402
+from verba.update import REPO, Updater, parse_version  # noqa: E402
 
 log = logging.getLogger("app")
 
@@ -122,14 +123,20 @@ def window_state(hwnd: ctypes.wintypes.HWND | None) -> dict[str, int | bool]:
 
 CLOSE_WAIT = 3  # Seconds the closing waits for the page to save its edits and ask to quit
 # Seconds the shutdown may take once the window has closed. A device or a request that does not return could
-# otherwise keep the process, and the port, after the window has gone: the next launch would find "already running".
+# otherwise keep the process, and with it the mutex and the port, after the window has gone: the next launch
+# would find "already running".
 EXIT_WAIT = 15
+# Seconds a launch waits for an instance that is closing to hand over: it stops recording, then shuts down.
+HANDOVER_WAIT = EXIT_WAIT + 10
+# Seconds a launch waits for an instance that does not answer to let go. At the end of its closing an instance
+# no longer serves, for half a second at most, before it lets go.
+ENDING_WAIT = 1
 
 
 def exit_if_stuck(done: threading.Event, relaunching: threading.Event) -> None:
     """End the process if the shutdown has not finished EXIT_WAIT seconds from now (on a thread of its own).
 
-    If an update is to start the new exe (relaunching), it is started first: it waits for the port to be freed.
+    If an update is to start the new exe (relaunching), it is started first: it waits for this process to end.
     """
     def watch() -> None:
         if done.wait(EXIT_WAIT):
@@ -203,6 +210,64 @@ class WindowDress:
                 log.exception("cannot dress the window")
 
 
+def show_window(hwnd: ctypes.wintypes.HWND) -> bool:
+    """Bring the window to the front, out of the taskbar if it is minimized. Return whether Windows let it.
+
+    Windows lets a process that the user has just started come to the front, and one it has passed that
+    right to (ask_for_window()). Refused, it flashes the window's button in the taskbar instead.
+    """
+    user32 = ctypes.windll.user32
+    if user32.IsIconic(hwnd):
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE: to the size it had, maximized included
+    return bool(user32.SetForegroundWindow(hwnd))
+
+
+# The named mutex of Windows that the one running instance owns. Local: of this user's session.
+INSTANCE = rf"Local\{REPO}"
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_CreateMutex = _kernel32.CreateMutexW
+_CreateMutex.restype = ctypes.wintypes.HANDLE
+_CreateMutex.argtypes = [ctypes.wintypes.LPVOID, ctypes.wintypes.BOOL, ctypes.wintypes.LPCWSTR]
+_WaitForSingleObject = _kernel32.WaitForSingleObject
+_WaitForSingleObject.restype = ctypes.wintypes.DWORD
+_WaitForSingleObject.argtypes = [ctypes.wintypes.HANDLE, ctypes.wintypes.DWORD]
+_ReleaseMutex = _kernel32.ReleaseMutex
+_ReleaseMutex.argtypes = [ctypes.wintypes.HANDLE]
+_CloseHandle = _kernel32.CloseHandle
+_CloseHandle.argtypes = [ctypes.wintypes.HANDLE]
+_instance = None  # The handle of the mutex, while this process owns it
+
+
+def claim_instance(wait: float = 0) -> bool:
+    """Become the one running instance, and return whether this process did.
+
+    Waits up to `wait` seconds for the instance that owns the mutex to let go (the one an update replaces,
+    or one that is closing).
+    Unlike the port, the mutex is taken before a record is read or anything is sent to Gemini, and telling
+    does not depend on how fast the other instance answers. It is owned by the calling thread until
+    release_instance(), or until the process ends.
+    """
+    global _instance
+    handle = _CreateMutex(None, False, INSTANCE)
+    if not handle:  # Not expected. The port still tells a second instance.
+        log.error("cannot create the instance mutex: error %s", ctypes.get_last_error())
+        return True
+    if _WaitForSingleObject(handle, round(wait * 1000)) == 0x102:  # WAIT_TIMEOUT: another process owns it.
+        _CloseHandle(handle)
+        return False
+    _instance = handle
+    return True
+
+
+def release_instance() -> None:
+    """Let the next instance start: this one no longer touches the data. Called on the thread that claimed."""
+    global _instance
+    if _instance is not None:
+        _ReleaseMutex(_instance)
+        _CloseHandle(_instance)
+        _instance = None
+
+
 def port_in_use() -> bool:
     """Whether some program is already serving on the port."""
     with socket.socket() as s:
@@ -210,28 +275,55 @@ def port_in_use() -> bool:
         return s.connect_ex(("127.0.0.1", PORT)) == 0
 
 
-def port_held_by_app() -> bool:
-    """Whether the program on the port is another instance of this app: it answers /api/config in the app's shape."""
-    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=1)
+# Seconds the program on the port has to answer. An instance on a busy PC has taken more than a second.
+PORT_ANSWER_WAIT = 5
+
+
+def ask_port(method: str, path: str) -> dict | None:
+    """Return what the program on the port answers, or None unless it is a JSON object, in time, with the status 200."""
+    conn = http.client.HTTPConnection("127.0.0.1", PORT, timeout=PORT_ANSWER_WAIT)
     try:
-        conn.request("GET", "/api/config")
+        conn.request(method, path)
         res = conn.getresponse()
         data = json.loads(res.read(1_000_000).decode("utf-8"))
-        return res.status == 200 and isinstance(data, dict) and {"settings", "models", "sessions_dir"} <= data.keys()
+        return data if res.status == 200 and isinstance(data, dict) else None
     except (OSError, http.client.HTTPException, ValueError):  # No answer in time, or not this app's answer.
-        return False
+        return None
     finally:
         conn.close()
 
 
+def port_held_by_app() -> bool:
+    """Whether the program on the port is another instance of this app: it answers /api/config in the app's shape."""
+    answer = ask_port("GET", "/api/config")
+    return answer is not None and {"settings", "models", "sessions_dir"} <= answer.keys()
+
+
+def ask_for_window() -> str | None:
+    """Ask the running instance to bring its window to the front, in place of a second one, and return its answer.
+
+    "shown", "refused" (Windows did not let it: the window's button flashes in the taskbar), or "closing"
+    (it is quitting, and lets go of the data soon). None if it did not answer in time.
+    """
+    ctypes.windll.user32.AllowSetForegroundWindow(-1)  # ASFW_ANY: this launch's right to come to the front is passed on.
+    answer = ask_port("POST", "/api/show")
+    return answer.get("window") if answer else None
+
+
+RUNNING = f"{APP_NAME} はすでに起動しています．タスクバーのウィンドウを開いてください．"
+STARTING = f"{APP_NAME} は起動の途中です．ウィンドウが開くまで，少し待ってください．"
 PORT_TAKEN = f"{APP_NAME} を起動できませんでした．ほかのアプリが，{APP_NAME} の使うポートを使っています．"
 
 
 def port_message() -> str:
-    """Return what to tell the user when the port is taken (the port number goes to the log only)."""
+    """Return what to tell the user when the port is taken (the port number goes to the log only).
+
+    Reached when the mutex did not tell: the port is held by an instance of a version before the mutex,
+    by one in another user's session, or by another program.
+    """
     if port_held_by_app():
         log.info("port %s is held by another instance", PORT)
-        return f"{APP_NAME} はすでに起動しています．タスクバーのウィンドウを開いてください．"
+        return RUNNING
     log.warning("port %s is held by another program", PORT)
     return PORT_TAKEN
 
@@ -245,9 +337,12 @@ def updated_from() -> str | None:
     return None
 
 
-def wait_for_port(seconds: float = 10) -> None:
-    """Wait a little for the port to be freed by the process this one replaced."""
-    deadline = time.monotonic() + seconds
+REPLACE_WAIT = 10  # Seconds an updated exe waits for the process it replaces to let go
+
+
+def wait_for_port() -> None:
+    """Wait a little for the port to be freed by the process this one replaced (a version before the mutex)."""
+    deadline = time.monotonic() + REPLACE_WAIT
     while port_in_use() and time.monotonic() < deadline:
         time.sleep(0.25)
 
@@ -288,15 +383,28 @@ def trust_windows() -> None:
 def main() -> None:
     """Run the app until its window is closed."""
     setup_logging()
-    trust_windows()
     previous = updated_from()
     log.info("%s %s starting%s", APP_NAME, VERSION, f" (updated from {previous})" if previous else "")
+    if not claim_instance(REPLACE_WAIT if previous else 0):
+        # Another instance is the running one. It has a window to show once it serves; before that, it is starting.
+        serving = port_in_use()
+        answer = ask_for_window() if serving else None
+        log.info("another instance is %s", f"running: {answer or 'no answer'}" if serving else "starting")
+        if answer == "shown":
+            return
+        # One that is closing lets go soon, and this launch takes its place. One that does not answer may be
+        # at the end of its closing.
+        if answer == "refused" or not claim_instance(HANDOVER_WAIT if answer == "closing" else ENDING_WAIT):
+            alert(RUNNING if serving else STARTING)
+            return
     if previous:
         wait_for_port()
     if port_in_use():
+        release_instance()  # This launch ends here: one that comes while the notice is up is told the same.
         alert(port_message())
         return
 
+    trust_windows()
     from verba.controller import Controller
     from verba.server import make_server
 
@@ -304,6 +412,8 @@ def main() -> None:
     dress = WindowDress()
     window = None
     quitting = threading.Event()
+    leaving = threading.Event()  # The page has been asked to save and quit: the app quits within CLOSE_WAIT.
+    in_browser = threading.Event()  # There is no window: the page is open in the browser (pywebview is missing).
     quit_lock = threading.Lock()
 
     def quit_app() -> None:
@@ -333,13 +443,25 @@ def main() -> None:
         else:
             ask_page_to_quit()
 
+    def show() -> str:
+        """Answer a second launch, which asks for this window in place of its own (ask_for_window())."""
+        if leaving.is_set() or quitting.is_set():
+            return "closing"
+        if in_browser.is_set():  # The page is opened again, as there is no window to bring to the front.
+            webbrowser.open(url)
+            return "shown"
+        if dress.hwnd is None:  # Not open yet: it comes to the front as it opens.
+            return "shown"
+        return "shown" if show_window(dress.hwnd) else "refused"
+
     updater = Updater(on_ready=on_updated)
     try:
-        server = make_server(controller, PORT, on_quit=quit_app, on_theme=dress.wear,
+        server = make_server(controller, PORT, on_quit=quit_app, on_theme=dress.wear, on_show=show,
                              updater=updater, updated_from=previous)
     except OSError:  # Nothing answers on the port, yet it cannot be bound (reserved by Windows, for one).
         log.exception("cannot bind port %s", PORT)
         controller.shutdown()
+        release_instance()
         alert(PORT_TAKEN)
         return
     threading.Thread(target=server.serve_forever, name="http", daemon=True).start()
@@ -350,7 +472,7 @@ def main() -> None:
     try:
         import webview
     except ImportError:
-        import webbrowser
+        in_browser.set()
         webbrowser.open(url)
         threading.Event().wait()
         return
@@ -362,6 +484,8 @@ def main() -> None:
         that cannot answer (not loaded, or stuck) does not keep the window open.
         """
         recording = controller.recording()
+        if not recording:
+            leaving.set()
         function = "confirmQuit" if recording else "saveAndQuit"
         try:
             asked = window.evaluate_js(f"window.{function} ? (void {function}(), true) : false")
@@ -406,7 +530,8 @@ def main() -> None:
         exit_if_stuck(done, updated)
         controller.shutdown()
         server.shutdown()
-        server.server_close()  # Frees the port for the updated exe.
+        server.server_close()
+        release_instance()  # The updated exe waits for it.
         done.set()
         if updated.is_set():
             relaunch()

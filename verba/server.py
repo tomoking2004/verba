@@ -25,9 +25,12 @@ _SESSION = r"/api/sessions/([0-9_\-]+)"
 
 
 def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
-                on_theme: Callable[[str], None] = lambda theme: None,
+                on_theme: Callable[[str], None] = lambda theme: None, on_show: Callable[[], str] = lambda: "shown",
                 updater: Updater | None = None, updated_from: str | None = None) -> ThreadingHTTPServer:
     """Build the server. on_quit is called when the UI asks to stop recording and quit, on_theme when the theme changes.
+
+    on_show is called when a second launch of the app asks for the window in place of its own, and returns
+    what became of it ("shown", "refused" or "closing").
 
     updater finds and installs a newer release (None: nothing is ever offered); updated_from is the version
     this one replaced, when an update started it.
@@ -192,6 +195,10 @@ def make_server(controller: Controller, port: int, on_quit: Callable[[], None],
     def _quit(h, body):
         on_quit()
         return {"ok": True}
+
+    @route("POST", "/api/show")
+    def _show(h, body):
+        return {"window": on_show()}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

@@ -20,7 +20,7 @@
 必要なものは，Windows 10 / 11 と，画面の表示に使う Microsoft の WebView2 Runtime．WebView2 Runtime は，Windows 11 には最初から入っている．Windows 10 で入っていなければ，[Microsoft の WebView2 のページ](https://developer.microsoft.com/microsoft-edge/webview2/#download)の「Evergreen Bootstrapper」から入れてから起動する（無いと画面が正しく表示されない）．
 
 1. 最新版の `Verba.exe` を [Releases](https://github.com/tomoking2004/verba/releases/latest) から取る．
-2. `Verba.exe` を好きな場所（USB メモリでもよい）に置き，ダブルクリックで起動する．署名の無いアプリなので，Windows に「Windows によって PC が保護されました」と出ることがある．そのときは「詳細情報」→「実行」で起動できる．起動には数秒かかる（起動のたびに中身を一時フォルダへ展開するため．USB からだと少し長い）．
+2. `Verba.exe` を好きな場所（USB メモリでもよい）に置き，ダブルクリックで起動する．署名の無いアプリなので，Windows に「Windows によって PC が保護されました」と出ることがある．そのときは「詳細情報」→「実行」で起動できる．起動には数秒かかる（起動のたびに中身を一時フォルダへ展開するため．USB からだと少し長い）．Verba は一度に一つだけ動き，開いている間にもう一度起動すると，開いているウィンドウが前に出る．
 3. 初めて起動すると，Gemini の API キー（アプリから Gemini を使うための，自分専用の文字列）の入力画面が出るので，キーを入れて「登録して始める」を押す．キーは，Google アカウントがあれば，[Google AI Studio](https://aistudio.google.com/apikey) で無料で発行できる．
 
 記録・設定・API キーはすべて exe の隣の「Verba Data」フォルダに保存され，パソコンのほかの場所には保存されない．exe とこのフォルダを一緒に移せば，別のパソコンでも続きから使える．
