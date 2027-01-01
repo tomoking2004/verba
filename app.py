@@ -54,28 +54,70 @@ def alert(message: str) -> None:
 GOLDEN = (1 + 5 ** 0.5) / 2  # Width-to-height ratio of the window
 # Default and minimum width (logical pixels). The height is the width over the golden ratio.
 WIDTH, MIN_WIDTH = 1200, 880
+MIN_SIZE = MIN_WIDTH, round(MIN_WIDTH / GOLDEN)
 
 
-def work_area() -> tuple[float, float]:
-    """Return the size of the screen minus the taskbar, in logical pixels.
+def work_area() -> tuple[float, float, float, float]:
+    """Return the screen minus the taskbar (left, top, width, height), in logical pixels.
 
     The value is the same whether or not the process is DPI-aware.
     """
     rect = ctypes.wintypes.RECT()
     ctypes.windll.user32.SystemParametersInfoW(0x30, 0, ctypes.byref(rect), 0)  # SPI_GETWORKAREA
     hdc = ctypes.windll.user32.GetDC(None)
-    dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88) or 96  # LOGPIXELSX
+    scale = 96 / (ctypes.windll.gdi32.GetDeviceCaps(hdc, 88) or 96)  # LOGPIXELSX
     ctypes.windll.user32.ReleaseDC(None, hdc)
-    return (rect.right - rect.left) * 96 / dpi, (rect.bottom - rect.top) * 96 / dpi
+    return rect.left * scale, rect.top * scale, (rect.right - rect.left) * scale, (rect.bottom - rect.top) * scale
 
 
-def window_size() -> tuple[int, int]:
-    """Return a golden-ratio size that fits in 90% of the work area, shrinking down to the minimum on a small screen."""
-    area_w, area_h = work_area()
-    width = WIDTH
-    if area_w and area_h:  # If the work area is unknown, keep the default width.
-        width = max(MIN_WIDTH, min(width, area_w * .9, area_h * .9 * GOLDEN))
-    return round(width), round(width / GOLDEN)
+def window_bounds(width: int | None, height: int | None) -> tuple[int | None, int | None, int, int]:
+    """Return where to open the window (x, y, width, height), given the size remembered from the last time, if any.
+
+    A remembered size is cut down to the work area (the data folder may come from a PC with a larger screen).
+    Without one, the size is a golden-ratio one that fits in 90% of the work area. Neither goes under the minimum.
+    The window opens in the middle of the work area, so that all of it is on the screen. If the work area
+    is unknown, the size is kept as it is and the place is left to Windows (None).
+    """
+    left, top, area_w, area_h = work_area()
+    known = bool(area_w and area_h)
+    if width and height:
+        if known:
+            width, height = min(width, area_w), min(height, area_h)
+        width, height = round(max(MIN_SIZE[0], width)), round(max(MIN_SIZE[1], height))
+    else:
+        width = max(MIN_WIDTH, min(WIDTH, area_w * .9, area_h * .9 * GOLDEN)) if known else WIDTH
+        width, height = round(width), round(width / GOLDEN)
+    if not known:
+        return None, None, width, height
+    return round(left + max(0, area_w - width) / 2), round(top + max(0, area_h - height) / 2), width, height
+
+
+class _Placement(ctypes.Structure):
+    """WINDOWPLACEMENT of Windows, as GetWindowPlacement() fills it."""
+
+    _fields_ = [("length", ctypes.wintypes.UINT), ("flags", ctypes.wintypes.UINT), ("show", ctypes.wintypes.UINT),
+                ("minimized_at", ctypes.wintypes.POINT), ("maximized_at", ctypes.wintypes.POINT),
+                ("normal", ctypes.wintypes.RECT)]
+
+
+def window_state(hwnd: ctypes.wintypes.HWND | None) -> dict[str, int | bool]:
+    """Return what the settings remember of the window: whether it is maximized, and its size when it is not.
+
+    A minimized window counts as what it goes back to. The size is in logical pixels, as window_bounds() takes it.
+    The position is left out: on a monitor since removed, it would put the window off the screen.
+    The size is rounded up, which undoes the cut to whole pixels of a window opened at a size in logical pixels:
+    a size that is not changed stays the same from one launch to the next, at every display scale.
+    Raises OSError if Windows does not tell (of a window that was not attached, for one).
+    """
+    placement = _Placement(length=ctypes.sizeof(_Placement))
+    if not ctypes.windll.user32.GetWindowPlacement(hwnd, ctypes.byref(placement)):
+        raise ctypes.WinError()
+    dpi = ctypes.windll.user32.GetDpiForWindow(hwnd) or 96
+    # 3: SW_SHOWMAXIMIZED. 2: SW_SHOWMINIMIZED, which goes back to maximized with WPF_RESTORETOMAXIMIZED (2).
+    maximized = placement.show == 3 or (placement.show == 2 and bool(placement.flags & 2))
+    rect = placement.normal
+    return {"window_width": -(-(rect.right - rect.left) * 96 // dpi),  # -(-a // b): a / b, rounded up
+            "window_height": -(-(rect.bottom - rect.top) * 96 // dpi), "window_maximized": maximized}
 
 
 CLOSE_WAIT = 3  # Seconds the closing waits for the page to save its edits and ask to quit
@@ -126,34 +168,34 @@ class WindowDress:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()  # The theme can change in two requests at once.
-        self._hwnd = None
+        self.hwnd = None  # The handle of the window, once attached
         # The icons loaded here, by WM_SETICON type. The window's first ones belong to its WinForms form and are left to it.
         self._icons: dict[int, int] = {}
 
     def attach(self, window) -> None:
         """Take the handle of the window. Called on the window's own thread: a WinForms control is read there only."""
         try:
-            self._hwnd = ctypes.wintypes.HWND(window.native.Handle.ToInt64())
+            self.hwnd = ctypes.wintypes.HWND(window.native.Handle.ToInt64())
         except Exception:  # noqa: BLE001  Purely cosmetic, so a failure does not stop the launch.
             log.exception("cannot take the window's handle")
 
     def wear(self, theme: str) -> None:
         """Dress the window in a theme. Before the window is attached, there is nothing to dress."""
         with self._lock:
-            if self._hwnd is None:
+            if self.hwnd is None:
                 return
             try:
                 colours = palette(theme)
                 caption, text = colorref(colours["side"]), colorref(colours["ink-2"])
                 # 20: DWMWA_USE_IMMERSIVE_DARK_MODE, 34: BORDER_COLOR, 35: CAPTION_COLOR, 36: TEXT_COLOR
                 for attribute, value in ((20, 1), (34, caption), (35, caption), (36, text)):
-                    ctypes.windll.dwmapi.DwmSetWindowAttribute(self._hwnd, attribute, ctypes.byref(ctypes.c_int(value)), 4)
+                    ctypes.windll.dwmapi.DwmSetWindowAttribute(self.hwnd, attribute, ctypes.byref(ctypes.c_int(value)), 4)
                 # WM_SETICON (0x80) with ICON_BIG (1) at SM_CXICON (11), and ICON_SMALL (0) at SM_CXSMICON (49)
                 for which, metric in ((1, 11), (0, 49)):
                     size = ctypes.windll.user32.GetSystemMetrics(metric)
                     icon = _LoadImage(None, str(icon_path(theme)), 1, size, size, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
                     if icon:
-                        _SendMessage(self._hwnd, 0x80, which, icon)
+                        _SendMessage(self.hwnd, 0x80, which, icon)
                         if which in self._icons:  # The one it replaced, no longer used by the window
                             _DestroyIcon(self._icons[which])
                         self._icons[which] = icon
@@ -330,23 +372,29 @@ def main() -> None:
             log.warning("the page did not answer the closing: quitting without it")
             quit_app()
 
+    settings = controller.settings
+
     def on_closing() -> bool:
         # The first request is held back and passed to the page; the window closes when quit_app destroys it.
         if quitting.is_set():
+            try:  # While the window still has its size
+                settings.update(window_state(dress.hwnd))
+            except Exception:  # noqa: BLE001  The next launch opens as the one before; the app must still close.
+                log.exception("cannot remember the window's size")
             return True
         threading.Thread(target=ask_page_to_quit, name="closing", daemon=True).start()
         return False
 
-    width, height = window_size()
+    x, y, width, height = window_bounds(settings.get("window_width"), settings.get("window_height"))
     # The background is what the window shows until the page paints.
-    background = palette(controller.settings.get("theme"))["bg"]
-    window = webview.create_window(APP_NAME, url, width=width, height=height,
-                                   min_size=(MIN_WIDTH, round(MIN_WIDTH / GOLDEN)), background_color=background)
+    background = palette(settings.get("theme"))["bg"]
+    window = webview.create_window(APP_NAME, url, x=x, y=y, width=width, height=height, min_size=MIN_SIZE,
+                                   maximized=settings.get("window_maximized"), background_color=background)
     window.events.closing += on_closing
 
     def on_before_show() -> None:  # On the window's thread, before it first appears
         dress.attach(window)
-        dress.wear(controller.settings.get("theme"))
+        dress.wear(settings.get("theme"))
 
     window.events.before_show += on_before_show
     try:

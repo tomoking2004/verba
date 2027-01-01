@@ -105,6 +105,11 @@ DEFAULT_SETTINGS = {
     "echo_window": 3.0,  # How far (seconds) around an utterance of mine to look for the other side's utterances
     "echo_threshold": 0.8,  # How much of the text must match to count as echo (0.5 to 1)
     "side_width": None,  # Width (CSS px) of the sidebar dragged by its divider; None = the default width
+    # The window as it was last closed (app.py): its size when not maximized (logical pixels; None = the
+    # default size), and whether it was maximized.
+    "window_width": None,
+    "window_height": None,
+    "window_maximized": False,
     "update_seen": None,  # Version of the newest release the update dialog was shown for (update.py)
     "send_notice_seen": False,  # The user has been told, before a first recording, that recordings are sent to Gemini
 }
@@ -115,7 +120,7 @@ def _checked(key: str, value):
     if ((key == "model" and value not in MODEL_IDS) or (key == "theme" and value not in THEME_IDS)
             or (key == "live_language" and value not in LANGUAGES)):
         raise ValueError(key)
-    if key in ("echo_removal", "live", "realtime", "live_translate", "send_notice_seen"):
+    if key in ("echo_removal", "live", "realtime", "live_translate", "send_notice_seen", "window_maximized"):
         return bool(value)
     if key == "segment_seconds":
         return max(20, min(180, int(value)))
@@ -125,6 +130,8 @@ def _checked(key: str, value):
         return max(0.5, min(1.0, float(value)))
     if key == "side_width":  # The page narrows it further to fit the window.
         return None if value is None else max(120, min(1200, int(value)))
+    if key in ("window_width", "window_height"):  # app.py fits it to the screen and the minimum size.
+        return None if value is None else max(1, int(value))
     if key == "update_seen" and value is not None and not (isinstance(value, str) and len(value) <= 32):
         raise ValueError(key)
     return value
