@@ -1009,11 +1009,11 @@ function drawTranscript(opened) {
     // Words transcribed in real time that a segment has not replaced yet are a step fainter than the transcript.
     el.className = "utterance" + (u.quick && u.segment === null ? " quick" : "") + (prev === u.speaker ? " continued" : "") + (known && !known.has(u.id) && !u.quick ? " arrive" : "");
     el.dataset.start = u.start; el.dataset.key = `u${u.id}`;
-    el.innerHTML = `<button class="time" title="ここから再生">${clock(u.start)}</button>`
+    el.innerHTML = `<button class="time" title="再生の位置をここへ移す">${clock(u.start)}</button>`
       + `<button class="speaker ${u.speaker === ME ? "me" : "other"}" title="話者を入れ替え">${u.speaker}</button>`
       + `<div class="text" contenteditable="plaintext-only" spellcheck="false"></div>`;
     const tx = el.querySelector(".text"), speaker = el.querySelector(".speaker"); tx.textContent = u.text;
-    el.querySelector(".time").addEventListener("click", () => seek(u.start));
+    el.querySelector(".time").addEventListener("click", () => seek(el));
     speaker.addEventListener("click", () => addSave(editUtterance({ id: u.id, speaker: u.speaker === ME ? OTHER : ME })));
     tx.addEventListener("blur", () => {
       const v = tx.textContent.trim();
@@ -1241,7 +1241,7 @@ function moveTabLine(slide) {
 }
 addEventListener("resize", () => moveTabLine(false));
 
-/* The zoom folds away the title, the player and the memo, and the sidebar, so that the text has the whole height. The recording bar stays (the stop is there). Pressing it again, Escape, or leaving the session puts them back. The player is only hidden by the style, so times, Space and the arrows still play. */
+/* The zoom folds away the title, the player and the memo, and the sidebar, so that the text has the whole height. The recording bar stays (the stop is there). Pressing it again, Escape, or leaving the session puts them back. The player is only hidden by the style, so a click on a time, Space and the arrows still work. */
 function setZoom(on) {
   document.body.classList.toggle("zoomed", on);
   const b = $("sessionZoom");
@@ -1306,9 +1306,9 @@ function drawTranslation() {
     const el = document.createElement("div");
     el.className = "utterance" + (prev === u.speaker ? " continued" : "");
     el.dataset.start = u.start; el.dataset.key = `u${i}`;
-    el.innerHTML = `<button class="time" title="ここから再生">${clock(u.start)}</button><span class="speaker ${u.speaker === ME ? "me" : "other"}">${u.speaker}</span><div class="text"></div>`;
+    el.innerHTML = `<button class="time" title="再生の位置をここへ移す">${clock(u.start)}</button><span class="speaker ${u.speaker === ME ? "me" : "other"}">${u.speaker}</span><div class="text"></div>`;
     el.querySelector(".text").textContent = u.text;
-    el.querySelector(".time").addEventListener("click", () => seek(u.start));
+    el.querySelector(".time").addEventListener("click", () => seek(el));
     box.appendChild(el);
     prev = u.speaker;
   }
@@ -1417,11 +1417,14 @@ function releaseAudio() {
   const audio = $("playerAudio");
   audio.pause(); audio.removeAttribute("src"); audio.load();
   showPlaying();  // Unloading drops the pause event.
-  for (const el of document.querySelectorAll(".utterance.now")) el.classList.remove("now");  // The marks belong to the recording let go of.
+  pickedRow = null; for (const el of document.querySelectorAll(".utterance.now")) el.classList.remove("now");  // The marks belong to the recording let go of.
 }
-function seek(t) {
+/* A click on the time of an utterance moves the position to its start, and leaves playing or paused as it was. */
+function seek(row) {
   if ($("playerBar").hidden) return;
-  $("playerAudio").currentTime = Math.max(0, t - 0.5); play();
+  pickedRow = { rows: row.parentElement.id, key: row.dataset.key, start: +row.dataset.start };
+  $("playerAudio").currentTime = pickedRow.start;
+  follow(true);
 }
 function showPosition(t) {
   const bar = $("playerSeek");
@@ -1438,19 +1441,22 @@ function showPlaying() {
 for (const ev of ["play", "pause"]) $("playerAudio").addEventListener(ev, showPlaying);
 $("playerSeek").addEventListener("input", () => { $("playerAudio").currentTime = +$("playerSeek").value; follow(true); });
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // The PC asks for less motion.
-/* The utterance at the position is marked, in the transcript and in the translation alike. Returns the marked rows, each with whether its mark is new. */
+/* The utterance at the position is marked, in the transcript and in the translation alike. Utterances that start within a moment of each other share a position,
+   so the one whose time was clicked (pickedRow: its pane, key and start) stays the marked one of its pane while the position rests there. Returns the marked rows, each with whether its mark is new. */
+let pickedRow = null;
 function markNow() {
   const t = $("playerAudio").currentTime, found = [];
+  if (pickedRow && Math.abs(t - pickedRow.start) > 0.01) pickedRow = null;
   for (const rows of ["transcriptRows", "translationRows"]) {
-    let hit = null;
-    for (const el of document.querySelectorAll(`#${rows} .utterance`)) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
+    let hit = pickedRow?.rows === rows ? document.querySelector(`#${rows} [data-key="${pickedRow.key}"][data-start="${pickedRow.start}"]`) : null;
+    if (!hit) for (const el of document.querySelectorAll(`#${rows} .utterance`)) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
     for (const el of document.querySelectorAll(`#${rows} .utterance.now`)) if (el !== hit) el.classList.remove("now");
     if (hit) { found.push([hit, !hit.classList.contains("now")]); hit.classList.add("now"); }
   }
   return found;
 }
 /* Show the position, and keep its utterance in view in the pane that shows.
-   moved: the user has moved the position (the bar, the arrow keys). Its utterance then comes into view at once, paused or not. While playing on, the view slides to each next utterance. */
+   moved: the user has moved the position (the bar, the arrow keys, a click on a time). Its utterance then comes into view at once, paused or not. While playing on, the view slides to each next utterance. */
 function follow(moved) {
   const audio = $("playerAudio");
   showPosition(audio.currentTime);
@@ -1646,7 +1652,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ---------- Keyboard ---------- */
-/* Ctrl+F: search, Ctrl+N: new recording. Space and the arrows control playback; while a text field or a control has focus, the keys keep their own meaning there. */
+/* Ctrl+F: search, Ctrl+N: new recording. Space and the arrows control playback; while a text field or a control has focus, the keys keep their own meaning there.
+   The time of an utterance is the exception: a click on it leaves the focus there, and the keys go on controlling playback, so that Space plays from it (Enter presses the time). */
 const SKIP = 5;  // Seconds the arrow keys skip
 document.addEventListener("keydown", (e) => {
   if (dialogs.length || $("appShell").hidden || e.altKey) return;
@@ -1656,7 +1663,7 @@ document.addEventListener("keydown", (e) => {
   // Leaving the field first saves an edit in progress while its session is still the one on screen.
   if (e.ctrlKey && key === "n") { e.preventDefault(); document.activeElement?.blur(); $("recordingNew").click(); return; }
   if (e.ctrlKey || e.metaKey || $("sessionView").hidden || $("playerBar").hidden) return;
-  if (e.target.closest("input, textarea, select, button, a, [contenteditable], [role=separator]")) return;
+  if (e.target.closest("input, textarea, select, button:not(.time), a, [contenteditable], [role=separator]")) return;
   const audio = $("playerAudio");
   if (e.key === " ") { e.preventDefault(); $("playerPlay").click(); }
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
