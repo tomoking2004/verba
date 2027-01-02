@@ -625,12 +625,12 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 /* The utterance being played: a face, and a white line on the left (the same pearl white as the play button). */
 .utterance.now { background: var(--surface); }
 .utterance.now::before { content: ""; position: absolute; left: var(--s1); top: var(--s2); bottom: var(--s2); width: var(--stroke); border-radius: var(--r-pill); background: var(--ink); }
-/* The time and the speaker are buttons inside the text's line, as wide as their words: hovered, they take a face, its padding cancelled by as much margin. */
+/* The time and the speaker sit inside the text's line, as wide as their words. As buttons, they take a face when hovered, its padding cancelled by as much margin. */
 .utterance .time, .utterance .speaker { justify-self: start; height: auto; padding: 0 var(--s1); margin-left: calc(-1 * var(--s1)); border: none; border-radius: var(--r-text); background: transparent; justify-content: flex-start; font-size: var(--fs-2); line-height: calc(var(--fs-3) * var(--lh-body)); }
 .utterance .time { color: var(--ink-3); font-weight: var(--w-regular); font-variant-numeric: tabular-nums; }
 .utterance button:hover { background: var(--raised); }
 .utterance button:active { background: var(--button-lo); }
-.utterance .time:hover { color: var(--ink); }
+.utterance button.time:hover { color: var(--ink); }  /* A time with nothing to play is text (timeOf() in app.js), and does not answer the pointer. */
 .utterance .speaker.me { color: var(--me); }
 .utterance .speaker.other { color: var(--other); }
 /* A translated utterance is read only: its speaker is a label, set like the button of the transcript. */

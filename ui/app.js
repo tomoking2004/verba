@@ -1009,11 +1009,11 @@ function drawTranscript(opened) {
     // Words transcribed in real time that a segment has not replaced yet are a step fainter than the transcript.
     el.className = "utterance" + (u.quick && u.segment === null ? " quick" : "") + (prev === u.speaker ? " continued" : "") + (known && !known.has(u.id) && !u.quick ? " arrive" : "");
     el.dataset.start = u.start; el.dataset.key = `u${u.id}`;
-    el.innerHTML = `<button class="time" title="再生の位置をここへ移す">${clock(u.start)}</button>`
+    el.innerHTML = timeOf(u)
       + `<button class="speaker ${u.speaker === ME ? "me" : "other"}" title="話者を入れ替え">${u.speaker}</button>`
       + `<div class="text" contenteditable="plaintext-only" spellcheck="false"></div>`;
     const tx = el.querySelector(".text"), speaker = el.querySelector(".speaker"); tx.textContent = u.text;
-    el.querySelector(".time").addEventListener("click", () => seek(el));
+    el.querySelector("button.time")?.addEventListener("click", () => seek(el));
     speaker.addEventListener("click", () => addSave(editUtterance({ id: u.id, speaker: u.speaker === ME ? OTHER : ME })));
     tx.addEventListener("blur", () => {
       const v = tx.textContent.trim();
@@ -1310,9 +1310,9 @@ function drawTranslation() {
     const el = document.createElement("div");
     el.className = "utterance" + (prev === u.speaker ? " continued" : "");
     el.dataset.start = u.start; el.dataset.key = `u${i}`;
-    el.innerHTML = `<button class="time" title="再生の位置をここへ移す">${clock(u.start)}</button><span class="speaker ${u.speaker === ME ? "me" : "other"}">${u.speaker}</span><div class="text"></div>`;
+    el.innerHTML = `${timeOf(u)}<span class="speaker ${u.speaker === ME ? "me" : "other"}">${u.speaker}</span><div class="text"></div>`;
     el.querySelector(".text").textContent = u.text;
-    el.querySelector(".time").addEventListener("click", () => seek(el));
+    el.querySelector("button.time")?.addEventListener("click", () => seek(el));
     box.appendChild(el);
     prev = u.speaker;
   }
@@ -1462,9 +1462,10 @@ function releaseAudio() {
   showPlaying();  // Unloading drops the pause event.
   pickedRow = null; unfollowed.clear(); for (const el of document.querySelectorAll(".utterance.now")) el.classList.remove("now");  // The marks belong to the recording let go of.
 }
+/* The time of an utterance is a button that moves the position to its start. With no recording to play (while it is recorded), there is nothing to press: the time is text. */
+const timeOf = (u) => ($("playerBar").hidden ? `<span class="time">${clock(u.start)}</span>` : `<button class="time" title="再生の位置をここへ移す">${clock(u.start)}</button>`);
 /* A click on the time of an utterance moves the position to its start, and leaves playing or paused as it was. */
 function seek(row) {
-  if ($("playerBar").hidden) return;
   pickedRow = { rows: row.parentElement.id, key: row.dataset.key, start: +row.dataset.start };
   $("playerAudio").currentTime = pickedRow.start;
   follow(true);
