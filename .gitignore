@@ -13,6 +13,7 @@ __pycache__/
 
 # Local notes and Claude Code's local files
 /CLAUDE.local.md
+/.ledger/
 /.claude/*
 !/.claude/settings.json
 
