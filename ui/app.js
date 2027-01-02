@@ -1722,7 +1722,7 @@ document.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || $("sessionView").hidden || $("playerBar").hidden) return;
   if (!forPlayback(e)) return;
   const audio = $("playerAudio");
-  if (e.key === " ") { e.preventDefault(); $("playerPlay").click(); }
+  if (e.key === " ") { e.preventDefault(); if (!e.repeat) $("playerPlay").click(); }  // Held down, the key switches once.
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     audio.currentTime = Math.min(current.duration, Math.max(0, audio.currentTime + (e.key === "ArrowLeft" ? -SKIP : SKIP)));
