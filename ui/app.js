@@ -1701,8 +1701,17 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- Keyboard ---------- */
 /* Ctrl+F: search, Ctrl+N: new recording. Space and the arrows control playback; while a text field or a control has focus, the keys keep their own meaning there.
-   The time of an utterance is the exception: a click on it leaves the focus there, and the keys go on controlling playback, so that Space plays from it (Enter presses the time). */
+   Four controls are excepted, so that the keys go on controlling playback after a click on one of them:
+   the time of an utterance (Space plays from it; Enter presses the time), the seek bar (its own arrows would move a tenth of a second), the tabs (the arrows do not step between them),
+   and the play button (the arrows skip from it; Space stays its own press, which plays and pauses).
+   Space on a tab that is not the chosen one stays the tab's own: it chooses the tab. */
 const SKIP = 5;  // Seconds the arrow keys skip
+function forPlayback(e) {
+  const at = e.target.closest("input, textarea, select, button, a, [contenteditable], [role=separator]");
+  if (!at || at.matches(".time, #playerSeek")) return true;
+  if (at.matches("#playerPlay")) return e.key !== " ";
+  return at.matches(".tab") && (e.key !== " " || at.classList.contains("on"));
+}
 document.addEventListener("keydown", (e) => {
   if (dialogs.length || $("appShell").hidden || e.altKey) return;
   const key = e.key.toLowerCase();
@@ -1711,7 +1720,7 @@ document.addEventListener("keydown", (e) => {
   // Leaving the field first saves an edit in progress while its session is still the one on screen.
   if (e.ctrlKey && key === "n") { e.preventDefault(); document.activeElement?.blur(); $("recordingNew").click(); return; }
   if (e.ctrlKey || e.metaKey || $("sessionView").hidden || $("playerBar").hidden) return;
-  if (e.target.closest("input, textarea, select, button:not(.time), a, [contenteditable], [role=separator]")) return;
+  if (!forPlayback(e)) return;
   const audio = $("playerAudio");
   if (e.key === " ") { e.preventDefault(); $("playerPlay").click(); }
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
