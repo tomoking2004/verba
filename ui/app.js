@@ -1396,21 +1396,60 @@ function markdown(src) {
 
 /* ---------- Playback (the stereo me/other tracks are mixed to mono, so both are heard in both ears) ---------- */
 let audioCtx = null;
+let mono = true;  // Given up (false) once playback through the AudioContext has stalled. Until the app is opened again, the recording then plays as recorded: me on the left, the other on the right.
 function ensureMono() {
-  if (audioCtx) return;
+  if (audioCtx || !mono) return;
   try {
     audioCtx = new AudioContext();
     const src = audioCtx.createMediaElementSource($("playerAudio"));
-    const mono = audioCtx.createGain();
-    mono.channelCount = 1; mono.channelCountMode = "explicit"; mono.channelInterpretation = "speakers";
-    mono.gain.value = 1.4;
-    src.connect(mono).connect(audioCtx.destination);
+    const mix = audioCtx.createGain();
+    mix.channelCount = 1; mix.channelCountMode = "explicit"; mix.channelInterpretation = "speakers";
+    mix.gain.value = 1.4;
+    src.connect(mix).connect(audioCtx.destination);
   } catch (e) { audioCtx = null; }
 }
-$("playerAudio").addEventListener("play", () => { ensureMono(); if (audioCtx && audioCtx.state === "suspended") audioCtx.resume(); });
+/* The <audio> element is made anew when the mixing to mono is given up (playUnmixed()), so its listeners are put on through here. */
+function listenToAudio(audio) {
+  audio.addEventListener("play", () => {
+    ensureMono();
+    if (audioCtx && audioCtx.state !== "running") audioCtx.resume();  // Suspended, or interrupted by the system
+    watchPlayback();
+  });
+  for (const ev of ["play", "pause"]) audio.addEventListener(ev, showPlaying);
+  audio.addEventListener("timeupdate", () => follow(false));
+}
+listenToAudio($("playerAudio"));
 /* Start playing. A failure is told in the app's own words (the browser gives its reason in English). Being interrupted by a pause is not a failure. */
 function play() {
   $("playerAudio").play().catch((e) => { if (e.name !== "AbortError") toast("再生できませんでした．録音のファイルが見つからないか，読めません", true); });
+}
+/* Playback that says it plays while its position stays: an AudioContext that is not running holds back the element routed into it.
+   Once that has lasted STALL, the recording plays on without the mixing to mono. If it stalls even so, playing is stopped and the failure told, so that the button does not go on showing a playback that is not there.
+   STALL is twice the second and a half that the first playback after the app is opened can take to start moving: giving up the mixing for that would last until the app is opened again. */
+const STALL = 3000, WATCH = 250;  // Milliseconds: how long the position may stay, and how often it is looked at
+let playbackWatch = null;
+function watchPlayback() {
+  clearInterval(playbackWatch);
+  let last = NaN, stayed = 0;  // Looks in a row that found the position where it was. Counted, not timed: the clock runs on while the PC sleeps, and the position does not.
+  playbackWatch = setInterval(() => {
+    const audio = $("playerAudio"), t = audio.currentTime;
+    if (audio.paused) { clearInterval(playbackWatch); return; }
+    // Moving to a position or loading is waiting, not a stall.
+    if (t !== last || audio.seeking || audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) { last = t; stayed = 0; return; }
+    if (++stayed * WATCH < STALL) return;
+    if (audioCtx) playUnmixed();
+    else { audio.pause(); toast("再生できませんでした．Windows の音声のデバイスが応答しません", true); }
+  }, WATCH);
+}
+/* An element routed into an AudioContext cannot be taken back out of it, so a new element takes its place, at the same position and playing on. */
+function playUnmixed() {
+  const old = $("playerAudio"), audio = old.cloneNode();
+  mono = false; audioCtx.close(); audioCtx = null;
+  listenToAudio(audio);
+  audio.currentTime = old.currentTime;
+  old.replaceWith(audio);
+  old.pause(); old.removeAttribute("src"); old.load();
+  play();
 }
 /* Stop playing and let go of the recording. Leaving a session must not leave its sound playing with nothing on screen to stop it. */
 function releaseAudio() {
@@ -1438,7 +1477,6 @@ function showPlaying() {
   $("playerPlay").setAttribute("aria-label", playing ? "一時停止" : "再生");
   $("playerPlay").title = playing ? "一時停止（Space）" : "再生（Space）";
 }
-for (const ev of ["play", "pause"]) $("playerAudio").addEventListener(ev, showPlaying);
 $("playerSeek").addEventListener("input", () => { $("playerAudio").currentTime = +$("playerSeek").value; follow(true); });
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // The PC asks for less motion.
 /* The utterance at the position is marked, in the transcript and in the translation alike. Utterances that start within a moment of each other share a position,
@@ -1466,7 +1504,6 @@ function follow(moved) {
     else if (fresh && !audio.paused) row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   }
 }
-$("playerAudio").addEventListener("timeupdate", () => follow(false));
 
 /* ---------- Actions on a session ---------- */
 /* The transcript and the translation are copied in one of two forms, chosen from a menu that opens under the button. */
