@@ -1431,19 +1431,31 @@ function showPlaying() {
   $("playerPlay").title = playing ? "一時停止（Space）" : "再生（Space）";
 }
 for (const ev of ["play", "pause"]) $("playerAudio").addEventListener(ev, showPlaying);
-$("playerSeek").addEventListener("input", () => { $("playerAudio").currentTime = +$("playerSeek").value; showPosition(+$("playerSeek").value); });
+$("playerSeek").addEventListener("input", () => { $("playerAudio").currentTime = +$("playerSeek").value; follow(true); });
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // The PC asks for less motion.
-$("playerAudio").addEventListener("timeupdate", () => {
-  const t = $("playerAudio").currentTime;
-  showPosition(t);
-  // The playing utterance is marked in the transcript and in the translation alike. Only the pane in view scrolls to it.
+/* The utterance at the position is marked, in the transcript and in the translation alike. Returns the marked rows, each with whether its mark is new. */
+function markNow() {
+  const t = $("playerAudio").currentTime, found = [];
   for (const rows of ["transcriptRows", "translationRows"]) {
     let hit = null;
     for (const el of document.querySelectorAll(`#${rows} .utterance`)) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
     for (const el of document.querySelectorAll(`#${rows} .utterance.now`)) if (el !== hit) el.classList.remove("now");
-    if (hit && !hit.classList.contains("now")) { hit.classList.add("now"); if (!$("playerAudio").paused && hit.offsetParent) hit.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" }); }
+    if (hit) { found.push([hit, !hit.classList.contains("now")]); hit.classList.add("now"); }
   }
-});
+  return found;
+}
+/* Show the position, and keep its utterance in view in the pane that shows.
+   moved: the user has moved the position (the bar, the arrow keys). Its utterance then comes into view at once, paused or not. While playing on, the view slides to each next utterance. */
+function follow(moved) {
+  const audio = $("playerAudio");
+  showPosition(audio.currentTime);
+  for (const [row, fresh] of markNow()) {
+    if (!row.offsetParent) continue;
+    if (moved) row.scrollIntoView({ block: "nearest", behavior: "instant" });
+    else if (fresh && !audio.paused) row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+  }
+}
+$("playerAudio").addEventListener("timeupdate", () => follow(false));
 
 /* ---------- Actions on a session ---------- */
 /* The transcript and the translation are copied in one of two forms, chosen from a menu that opens under the button. */
@@ -1645,7 +1657,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     audio.currentTime = Math.min(current.duration, Math.max(0, audio.currentTime + (e.key === "ArrowLeft" ? -SKIP : SKIP)));
-    showPosition(audio.currentTime);
+    follow(true);
   }
 });
 
