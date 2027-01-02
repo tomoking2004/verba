@@ -999,6 +999,7 @@ function drawTranscript(opened) {
     items.push({ t: seg.start + 0.001, seg: row });
   }
   items.sort((a, b) => a.t - b.t);
+  const marked = !!document.querySelector(".utterance.now");
   box.innerHTML = "";
   if (current.names_error) box.appendChild(namesRow());
   let prev = null;
@@ -1050,6 +1051,7 @@ function drawTranscript(opened) {
   if (opened) pane.scrollTop = rec ? pane.scrollHeight : 0;
   else if (nearBottom) pane.scrollTop = completed ? 0 : pane.scrollHeight;  // A pane that followed the arriving rows shows the complete transcript from its start, with the buttons above it.
   markFound();
+  if (marked) follow(false);  // The rows are new: the utterance at the position is marked again, and a view that follows the playback goes on following.
 }
 
 /* Every redo keeps the transcript it replaced as a version: the arrows step between them, once there are two. */
@@ -1297,6 +1299,7 @@ function drawTranslation() {
   if (!has) showMenu($("translationCopy"), false);
   $("translationMade").innerHTML = has && t.created_at ? madeLabel(t.created_at, t.models, "回の利用") : "";
   box.className = arrived ? "arrive" : "";
+  const marked = !!document.querySelector(".utterance.now");  // In either pane: a translation made while the position rests is marked like the transcript.
   box.innerHTML = "";
   let prev = null;
   for (const [i, u] of (has ? t.utterances : []).entries()) {
@@ -1315,6 +1318,7 @@ function drawTranslation() {
   if (!rec) interim.innerHTML = "";
   showTranslationProgress();
   if (rec) { showInterim(); if (nearBottom) pane.scrollTop = pane.scrollHeight; }
+  if (marked) follow(false);
 }
 function showTranslationProgress() {
   const row = $("translationProgress"), s = current && live && live.session === current.id ? live.translation : NO_STREAM;
@@ -1413,6 +1417,7 @@ function releaseAudio() {
   const audio = $("playerAudio");
   audio.pause(); audio.removeAttribute("src"); audio.load();
   showPlaying();  // Unloading drops the pause event.
+  for (const el of document.querySelectorAll(".utterance.now")) el.classList.remove("now");  // The marks belong to the recording let go of.
 }
 function seek(t) {
   if ($("playerBar").hidden) return;
