@@ -374,6 +374,28 @@ function renderList() {
     if (focused && focused.id === s.id) row.querySelector(focused.part).focus({ preventScroll: true });
   }
 }
+/* ↑ and ↓ on a row of the list (its session, or its "…") move to the session before or after it, and open it as a click does.
+   Opening reads the whole session and its recording, so a key held down opens only the first session it comes to.
+   From there the focus alone moves on, and the session it has stopped on is opened when the key is let go. */
+let listRun = false;  // The focus has moved on through the list under a held key, past sessions not opened.
+const listArrow = (e) => (e.key === "ArrowUp" || e.key === "ArrowDown") && e.target.matches(".item, .more");
+$("sessionList").addEventListener("keydown", (e) => {
+  if (!listArrow(e) || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();  // The list is not scrolled by the key itself.
+  if (!e.repeat) listRun = false;
+  const rows = [...$("sessionList").querySelectorAll(".entry")], row = rows[rows.indexOf(e.target.parentElement) + (e.key === "ArrowDown" ? 1 : -1)];
+  if (!row) return;
+  const to = row.querySelector(".item"), head = row.previousElementSibling;
+  to.focus({ preventScroll: true });
+  if (head?.matches(".group")) head.scrollIntoView({ block: "nearest" });  // The heading of a month comes into view with its first session.
+  row.scrollIntoView({ block: "nearest" });
+  if (e.repeat) listRun = true; else to.click();
+});
+$("sessionList").addEventListener("keyup", (e) => {
+  if (!listRun || !listArrow(e)) return;
+  listRun = false;
+  e.target.parentElement.querySelector(".item").click();
+});
 
 /* The menu of a session in the list, opened by its "…", a right click (at the pointer) or the menu key (Shift+F10). */
 const ITEM_ACTIONS = [

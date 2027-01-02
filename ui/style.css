@@ -460,7 +460,7 @@ label, .label { display: block; font-size: var(--fs-2); font-weight: var(--w-bol
 }
 .item .icon { color: var(--ink-3); }
 /* A row of the list: the session's button, and the "…" over its right end. The row takes its face while either is hovered. */
-.entry { position: relative; }
+.entry { position: relative; scroll-margin: calc(2 * var(--stroke)) 0; }  /* Room for the focus ring of a row scrolled to an end of the list */
 .entry:hover .item { background: var(--surface); }
 .item:active { background: var(--button-lo); }
 /* The open session: a face, and a pearl white line on the left (as the utterance being played has). */
