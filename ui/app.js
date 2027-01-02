@@ -1227,6 +1227,10 @@ function selectTab(name) {
   for (const x of document.querySelectorAll(".tab")) { x.classList.toggle("on", x.dataset.tab === name); x.setAttribute("aria-selected", x.dataset.tab === name); }
   for (const pane of ["transcript", "translation", "summary"]) $(`${pane}Pane`).hidden = name !== pane;
   if (name === "translation" && translationToEnd) { translationToEnd = false; $("translationPane").scrollTop = $("translationPane").scrollHeight; }
+  // A pane is scrolled only once shown: the utterance at the position comes into view now, if the position moved while the pane was hidden.
+  // The row is measured where the pane comes to rest, not where its entrance starts from.
+  const pane = $(`${name}Pane`), row = unfollowed.delete(`${name}Rows`) && document.querySelector(`#${name}Rows .utterance.now`);
+  if (row) { pane.style.animation = "none"; row.scrollIntoView({ block: "nearest", behavior: "instant" }); pane.style.animation = ""; }
   moveTabLine(true);
 }
 for (const b of document.querySelectorAll(".tab")) b.addEventListener("click", () => selectTab(b.dataset.tab));
@@ -1456,7 +1460,7 @@ function releaseAudio() {
   const audio = $("playerAudio");
   audio.pause(); audio.removeAttribute("src"); audio.load();
   showPlaying();  // Unloading drops the pause event.
-  pickedRow = null; for (const el of document.querySelectorAll(".utterance.now")) el.classList.remove("now");  // The marks belong to the recording let go of.
+  pickedRow = null; unfollowed.clear(); for (const el of document.querySelectorAll(".utterance.now")) el.classList.remove("now");  // The marks belong to the recording let go of.
 }
 /* A click on the time of an utterance moves the position to its start, and leaves playing or paused as it was. */
 function seek(row) {
@@ -1480,7 +1484,8 @@ function showPlaying() {
 $("playerSeek").addEventListener("input", () => { $("playerAudio").currentTime = +$("playerSeek").value; follow(true); });
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // The PC asks for less motion.
 /* The utterance at the position is marked, in the transcript and in the translation alike. Utterances that start within a moment of each other share a position,
-   so the one whose time was clicked (pickedRow: its pane, key and start) stays the marked one of its pane while the position rests there. Returns the marked rows, each with whether its mark is new. */
+   so the one whose time was clicked (pickedRow: its pane, key and start) stays the marked one of its pane while the position rests there.
+   Returns, for each pane, the id of the element that holds its rows, the marked row (null if it has none) and whether the mark is new. */
 let pickedRow = null;
 function markNow() {
   const t = $("playerAudio").currentTime, found = [];
@@ -1489,19 +1494,24 @@ function markNow() {
     let hit = pickedRow?.rows === rows ? document.querySelector(`#${rows} [data-key="${pickedRow.key}"][data-start="${pickedRow.start}"]`) : null;
     if (!hit) for (const el of document.querySelectorAll(`#${rows} .utterance`)) { if (+el.dataset.start <= t + 0.3) hit = el; else break; }
     for (const el of document.querySelectorAll(`#${rows} .utterance.now`)) if (el !== hit) el.classList.remove("now");
-    if (hit) { found.push([hit, !hit.classList.contains("now")]); hit.classList.add("now"); }
+    found.push([rows, hit, !!hit && !hit.classList.contains("now")]);
+    hit?.classList.add("now");
   }
   return found;
 }
 /* Show the position, and keep its utterance in view in the pane that shows.
-   moved: the user has moved the position (the bar, the arrow keys, a click on a time). Its utterance then comes into view at once, paused or not. While playing on, the view slides to each next utterance. */
+   moved: the user has moved the position (the bar, the arrow keys, a click on a time). Its utterance then comes into view at once, paused or not. While playing on, the view slides to each next utterance.
+   A hidden pane cannot be scrolled: the move it missed is kept (unfollowed: the ids markNow() gives for such panes), and made when its tab is chosen (selectTab()).
+   It is kept for a pane with no rows yet, too: a translation may arrive before its tab is chosen. */
+const unfollowed = new Set();
 function follow(moved) {
   const audio = $("playerAudio");
   showPosition(audio.currentTime);
-  for (const [row, fresh] of markNow()) {
-    if (!row.offsetParent) continue;
-    if (moved) row.scrollIntoView({ block: "nearest", behavior: "instant" });
-    else if (fresh && !audio.paused) row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
+  for (const [rows, row, fresh] of markNow()) {
+    if (!moved && !(fresh && !audio.paused)) continue;  // Neither moved by the user nor gone on to the next utterance while playing: the view stays.
+    if ($(rows).closest(".pane").hidden) unfollowed.add(rows);
+    else if (moved) row?.scrollIntoView({ block: "nearest", behavior: "instant" });
+    else row.scrollIntoView({ block: "nearest", behavior: calm.matches ? "auto" : "smooth" });
   }
 }
 
